@@ -356,7 +356,7 @@ const preview = () => {
   $('psave').disabled = !!busy;
 };
 const status = t => { busy = t; preview() };
-const hanger = '<svg viewBox="20 100 560 930" aria-hidden="true"><g class="sw"><use href="#lg-hook"/><use href="#lg-o"/></g></svg>';
+const hanger = '<svg viewBox="-190 -290 380 540" aria-hidden="true"><g class="sw"><use href="#lg-str"/><use href="#lg-tag"/></g></svg>';
 function openP(p, r) {
   ed = p || null; files = []; bmp = blob = null; detected = null; $('photo').value = $('cam').value = ''; $('dt').textContent = p ? 'Editar peça' : 'Nova peça';
   $('pname').value = p?.name || ''; $('pcat').value = p ? catOf(p) : CATS[r || 'cima'][0]; $('pclim').value = p?.clim || 'Qualquer'; $('pfav').checked = !!p?.favorite;
