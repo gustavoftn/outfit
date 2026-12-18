@@ -61,3 +61,21 @@ export function harmony(colors) {
   const loud = c.filter(h => !neutral(h)).length;
   return Math.max(0, Math.min(1, s / n + (loud <= 1 ? 0.1 : 0) - (loud >= 3 ? 0.25 : 0)));
 }
+
+export const PATTERNS = ['Lisa', 'Listrada', 'Xadrez', 'Floral', 'Poá', 'Estampada', 'Animal print'];
+// Regras de combinação para um look inteiro: cores e estampas.
+// items: [{ color, pattern, acc }] (acc = acessório, pesa menos e não conta como estampa).
+// ok=false quando duas cores fortes brigam ou há duas estampas nas roupas; why explica em poucas palavras.
+export function rate(items) {
+  const clothes = items.filter(i => !i.acc), loud = clothes.map(i => i.color).filter(h => h && !neutral(h));
+  const prints = clothes.filter(i => i.pattern && i.pattern !== 'Lisa').length;
+  let clash = false;
+  for (let i = 0; i < loud.length; i++) for (let j = i + 1; j < loud.length; j++) if (pair(loud[i], loud[j]) <= 0.25) clash = true;
+  let score = harmony(items.map(i => i.color));
+  if (prints === 1) score += loud.length >= 2 ? -0.15 : 0.03; // estampa pede o resto mais neutro
+  if (prints >= 2) score -= 0.45;
+  if (clash) score -= 0.3;
+  score = Math.max(0, Math.min(1, score));
+  const why = prints >= 2 ? 'duas estampas brigam' : clash ? 'cores que brigam' : prints === 1 && loud.length <= 1 ? 'estampa com base neutra' : loud.length === 0 ? 'base neutra' : '';
+  return { score, ok: prints < 2 && !clash, why };
+}

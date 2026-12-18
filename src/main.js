@@ -1,6 +1,7 @@
 import { createClient } from '@neon/neon-js';
 import { cut } from './cutout.js';
-import { COLORS, colorName, colorHex, dominant, harmony } from './color.js';
+import { COLORS, PATTERNS, colorName, colorHex, dominant, rate } from './color.js';
+import { getLoc, setLoc, locate, findCity, forecast, climOf, wx } from './weather.js';
 import { snap } from './offline.js';
 
 // ---------- dados ----------
@@ -30,7 +31,7 @@ if (client) {
 if ('serviceWorker' in navigator && import.meta.env.PROD) addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => { }));
 let offline = false;
 const COLS = {
-  pieces: 'id,name,kind,category,color,clim,occasions,favorite,img,created_at',
+  pieces: 'id,name,kind,category,color,pattern,fate,clim,occasions,favorite,img,created_at',
   looks: 'id,name,items,occasion,favorite,created_at',
   wears: 'id,day,items,look_id,created_at',
   plans: 'id,day,items,look_id',
@@ -43,7 +44,7 @@ const api = DEMO ? memApi() : {
   async remove(t, id) { const { error } = await client.from(t).delete().eq('id', id); if (error) throw error },
 };
 function memApi() {
-  const db = { pieces: [], looks: [], wears: [], plans: [] }, base = { favorite: false, occasions: [], category: '', color: null, clim: 'Qualquer', occasion: 'Casual', look_id: null };
+  const db = { pieces: [], looks: [], wears: [], plans: [] }, base = { favorite: false, occasions: [], category: '', color: null, pattern: 'Lisa', fate: null, clim: 'Qualquer', occasion: 'Casual', look_id: null };
   return {
     async list(t) { return structuredClone(db[t]) },
     async insert(t, row) { const r = { ...base, id: crypto.randomUUID(), created_at: new Date().toISOString(), ...row }; db[t].unshift(r); return structuredClone(r) },
@@ -54,13 +55,25 @@ function memApi() {
 
 // ---------- catálogo ----------
 const OCC = ['Casual', 'Trabalho', 'Festa', 'Encontro', 'Esporte', 'Viagem'];
-const CATS = { cima: ['Camiseta', 'Camisa', 'Regata', 'Polo', 'Moletom', 'Suéter', 'Jaqueta'], unica: ['Vestido', 'Macacão'], baixo: ['Calça', 'Bermuda', 'Short', 'Saia'], pes: ['Tênis', 'Bota', 'Sapato', 'Sandália'], acess: ['Relógio', 'Boné', 'Óculos', 'Bolsa', 'Colar', 'Cinto', 'Outro'] };
-const GROUP = { cima: 'Parte de cima', unica: 'Peça única', baixo: 'Parte de baixo', pes: 'Calçados', acess: 'Acessórios' };
+const CATS = { cima: ['Camiseta', 'Camisa', 'Regata', 'Polo', 'Moletom', 'Suéter'], camada: ['Casaco', 'Jaqueta', 'Blazer', 'Cardigã', 'Colete', 'Sobretudo'], unica: ['Vestido', 'Macacão'], baixo: ['Calça', 'Bermuda', 'Short', 'Saia'], pes: ['Tênis', 'Bota', 'Sapato', 'Sandália'], acess: ['Boné', 'Chapéu', 'Gorro', 'Óculos', 'Relógio', 'Pulseira', 'Cinto', 'Bolsa', 'Mochila', 'Colar', 'Outro'] };
+const GROUP = { cima: 'Parte de cima', camada: 'Casacos e camadas', unica: 'Peça única', baixo: 'Parte de baixo', pes: 'Calçados', acess: 'Acessórios' };
 const ROWS = [['cima', 'Parte de cima'], ['baixo', 'Parte de baixo'], ['pes', 'Calçado']];
+// camadas e acessórios ficam ao lado do look, cada um no seu lugar (um casaco, um boné, um relógio, um cinto...)
+const EXTRAS = [['camada', 'Casaco'], ['cabeca', 'Cabeça'], ['rosto', 'Óculos'], ['pulso', 'Pulso'], ['cintura', 'Cinto'], ['acess', 'Acessório']];
+const SLOTS = [...ROWS.map(r => r[0]), ...EXTRAS.map(e => e[0])];
+const ACC_SLOT = { 'Boné': 'cabeca', 'Chapéu': 'cabeca', 'Gorro': 'cabeca', 'Óculos': 'rosto', 'Relógio': 'pulso', 'Pulseira': 'pulso', 'Cinto': 'cintura' };
 const kindOf = c => Object.keys(CATS).find(k => CATS[k].includes(c)) || 'cima';
+// o banco aceita cima/unica/baixo/pes/acess: camadas são gravadas como 'cima' e reconhecidas pela categoria
+const dbKind = c => kindOf(c) === 'camada' ? 'cima' : kindOf(c);
 const catOf = p => p.category || { cima: 'Camiseta', unica: 'Vestido', baixo: 'Calça', pes: 'Tênis', acess: 'Outro' }[p.kind];
-const part = p => p?.kind === 'unica' ? 'cima' : p?.kind;
+const groupOf = p => p.kind === 'acess' ? 'acess' : CATS.camada.includes(catOf(p)) ? 'camada' : p.kind;
+const slotOf = p => { if (!p) return undefined; const g = groupOf(p); return g === 'unica' ? 'cima' : g === 'acess' ? ACC_SLOT[catOf(p)] || 'acess' : g };
+const part = slotOf;
 const isDress = p => p?.kind === 'unica';
+const EMPTY = () => Object.fromEntries(SLOTS.map(s => [s, null]));
+// looks antigos guardavam o relógio em "acess": cada peça volta para o lugar da sua categoria
+const normItems = items => { const n = {}; for (const id of Object.values(items || {})) { const s = slotOf(find(id)); if (s && !(s in n)) n[s] = id } return n };
+const loadItems = items => ({ ...EMPTY(), ...normItems(items) });
 
 // ---------- utilidades ----------
 const $ = i => document.getElementById(i), esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -95,81 +108,73 @@ const F = { clim: 'Qualquer', occ: '' };
 const RF = { q: '', cat: '', col: '', clim: '', occ: '', fav: false, never: false, nophoto: false };
 let LF = { occ: '', fav: false, sort: 'fav' };
 const find = id => D.pieces.find(p => p.id === id);
-const eligible = p => (F.clim === 'Qualquer' || p.clim === 'Qualquer' || p.clim === F.clim) && (!F.occ || !p.occasions?.length || p.occasions.includes(F.occ));
-const list = r => D.pieces.filter(p => part(p) === r);
+const fits = (p, clim, occ) => (clim === 'Qualquer' || p.clim === 'Qualquer' || p.clim === clim) && (!occ || !p.occasions?.length || p.occasions.includes(occ));
+const eligible = p => fits(p, F.clim, F.occ);
+const active = () => D.pieces.filter(p => !p.fate);
+const list = r => active().filter(p => slotOf(p) === r);
 const rowList = r => list(r).filter(p => eligible(p) || p.id === cur[r]);
-const accs = () => D.pieces.filter(p => p.kind === 'acess');
 function uses() { const m = new Map(); for (const w of D.wears) for (const id of Object.values(w.items || {})) m.set(id, (m.get(id) || 0) + 1); return m }
+function lastWorn() { const m = new Map(); for (const w of D.wears) for (const id of Object.values(w.items || {})) if (!m.has(id) || m.get(id) < w.day) m.set(id, w.day); return m }
 function recentIds(days) { const lim = iso(addDays(-days)), s = new Set(); for (const w of D.wears) if (w.day >= lim) for (const id of Object.values(w.items || {})) s.add(id); return s }
 
 function now() {
   const o = {};
   for (const [r] of ROWS) { const c = find(cur[r]); o[r] = c && part(c) === r ? c : (cur[r] === null ? null : rowList(r)[0] || null) }
   if (isDress(o.cima)) o.baixo = null;
-  const a = find(cur.acess); o.acess = a?.kind === 'acess' ? a : null;
+  for (const [s] of EXTRAS) { const a = find(cur[s]); o[s] = a && !a.fate && slotOf(a) === s ? a : null }
   return o;
 }
 const itemsOf = o => Object.fromEntries(Object.entries(o).filter(x => x[1]).map(([k, p]) => [k, p.id]));
 const currentItems = () => itemsOf(now());
-const look2o = items => ({ cima: find(items?.cima), baixo: find(items?.baixo), pes: find(items?.pes), acess: find(items?.acess) });
+const look2o = items => { const n = normItems(items), o = {}; for (const s of SLOTS) o[s] = find(n[s]); return o };
 const scoreLabel = s => s >= .85 ? 'ótima' : s >= .65 ? 'boa' : s >= .45 ? 'ok' : 'ousada';
 function setCur(n, dirs) { hist.push({ ...cur }); if (hist.length > 60) hist.shift(); fut = []; cur = n; dir = dirs || {}; renderMontar() }
 function undo() { if (!hist.length) return; fut.push({ ...cur }); cur = hist.pop(); for (const [r] of ROWS) dir[r] = 'in-l'; renderMontar() }
 function redo() { if (!fut.length) return; hist.push({ ...cur }); cur = fut.pop(); for (const [r] of ROWS) dir[r] = 'in-r'; renderMontar() }
 
-// ---------- guia para quem está começando ----------
-// Com 3 partes de cima, 2 de baixo e 1 calçado o sorteio já tem 6 combinações para variar.
-const GOALS = [['cima', 3, 'peças de cima', 'camisetas, camisas, moletons'], ['baixo', 2, 'peças de baixo', 'calças, bermudas, saias'], ['pes', 1, 'calçado', 'tênis, bota, sapato']];
-function combos() {
-  const n = k => D.pieces.filter(p => p.kind === k).length, outfits = n('cima') * n('baixo') + n('unica');
-  return outfits * Math.max(n('pes'), 1) * (outfits ? 1 : 0);
-}
-const guideLeft = () => GOALS.map(([r, goal, label, ex]) => ({ r, goal, label, ex, have: list(r).length })).filter(g => g.have < g.goal);
-const guideOn = () => ready && guideLeft().length > 0 && !ls.get('of-guide-off', false);
-function guideHtml(compact) {
-  const all = GOALS.map(([r, goal, label, ex]) => ({ r, goal, label, ex, have: Math.min(list(r).length, goal) }));
-  const done = all.reduce((a, g) => a + g.have, 0), total = all.reduce((a, g) => a + g.goal, 0), left = guideLeft();
-  if (compact) {
-    const miss = left.map(g => `${g.goal - g.have} ${g.goal - g.have === 1 ? g.label.replace('peças', 'peça') : g.label}`).join(', ').replace(/, ([^,]*)$/, ' e $1');
-    return `<span>Falta${left.length === 1 && left[0].goal - left[0].have === 1 ? '' : 'm'} ${miss} para o sorteio variar de verdade.</span><span class="acts"><button class="solid" data-a="addp" data-r="${left[0].r}">+ Adicionar</button><button data-a="guide">Ver guia</button></span>`;
-  }
-  return `<div class="gtop"><div><h3>Monte seu guarda-roupa básico</h3><p class="mute">Adicione pelo menos 3 peças de cima, 2 de baixo e 1 calçado. Com isso o app já monta ${fmt(6)} looks diferentes${combos() ? ` (hoje: ${pl(combos(), 'combinação', 'combinações')})` : ''}.</p></div>` +
-    `<button class="quiet" data-a="guideoff">Esconder</button></div>` +
-    `<div class="gbar" role="progressbar" aria-label="Progresso do guarda-roupa básico" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${done}"><i style="width:${done / total * 100}%"></i></div>` +
-    `<ol class="gsteps">${all.map(g => `<li class="${g.have >= g.goal ? 'ok' : ''}"><span class="gck" aria-hidden="true">${g.have >= g.goal ? '✓' : ''}</span><span><b>${g.goal} ${g.label}</b><small>${g.ex}</small></span><em>${g.have}/${g.goal}</em>` +
-      (g.have >= g.goal ? '' : `<button data-a="addp" data-r="${g.r}">+ Adicionar</button>`) + '</li>').join('')}</ol>` +
-    `<p class="mute gtip">Dica: em “Galeria” você pode escolher várias fotos de uma vez. Cada foto vira uma peça.</p>`;
-}
-
-// ---------- sugestões (regras de cor, clima, ocasião e uso recente) ----------
-function suggest(rng = Math.random, keep = {}) {
-  const pool = r => list(r).filter(eligible), tops = pool('cima'), bottoms = pool('baixo'), shoes = pool('pes'), as = accs().filter(eligible);
+// ---------- sugestões (regras de cor e estampa, clima, ocasião e uso recente) ----------
+// opt.clim/opt.occ trocam os filtros da tela (a semana usa o clima previsto de cada dia);
+// opt.avoid são peças que já apareceram em outros dias e devem se repetir pouco.
+function suggest(rng = Math.random, keep = {}, opt = {}) {
+  const clim = opt.clim || F.clim, occ = opt.occ ?? F.occ, avoid = opt.avoid || new Set();
+  const pool = r => list(r).filter(p => fits(p, clim, occ)), tops = pool('cima'), bottoms = pool('baixo'), shoes = pool('pes');
   const recent = recentIds(2), pick = a => a.length ? a[rng() * a.length | 0] : null;
-  let best = null;
-  for (let i = 0; i < 80; i++) {
-    let c = 'cima' in keep ? keep.cima : pick(bottoms.length && rng() < .85 ? tops.filter(p => !isDress(p)) : tops) || pick(tops);
-    const b = isDress(c) ? null : 'baixo' in keep ? keep.baixo : pick(bottoms);
-    const s = 'pes' in keep ? keep.pes : pick(shoes);
-    const a = 'acess' in keep ? keep.acess : as.length && rng() < .45 ? pick(as) : null;
-    const set = [c, b, s, a].filter(Boolean); if (!set.length) return null;
-    const h = harmony(set.map(p => p.color));
-    const score = h - set.filter(p => recent.has(p.id)).length * .12 + set.filter(p => p.favorite).length * .03 + rng() * .12;
-    if (!best || score > best.score) best = { o: { cima: c, baixo: b, pes: s, acess: a }, score, h };
+  const chance = { camada: clim === 'Frio' ? .85 : clim === 'Calor' ? 0 : .25, cabeca: .3, rosto: clim === 'Calor' ? .4 : .2, pulso: .45, cintura: .35, acess: .25 };
+  let best = null, bestAny = null;
+  for (let i = 0; i < 120; i++) {
+    const o = {};
+    o.cima = 'cima' in keep ? keep.cima : pick(bottoms.length && rng() < .85 ? tops.filter(p => !isDress(p)) : tops) || pick(tops);
+    o.baixo = isDress(o.cima) ? null : 'baixo' in keep ? keep.baixo : pick(bottoms);
+    o.pes = 'pes' in keep ? keep.pes : pick(shoes);
+    let nAcc = 0;
+    for (const [s] of EXTRAS) {
+      if (s in keep) { o[s] = keep[s]; continue }
+      const l = pool(s); o[s] = l.length && (s === 'camada' || nAcc < 3) && rng() < chance[s] ? pick(l) : null;
+      if (o[s] && s !== 'camada') nAcc++;
+    }
+    const set = Object.values(o).filter(Boolean); if (!set.length) return null;
+    const r = rate(Object.entries(o).filter(x => x[1]).map(([k, p]) => ({ color: p.color, pattern: p.pattern, acc: !['cima', 'baixo', 'pes', 'camada'].includes(k) })));
+    const score = r.score - set.filter(p => recent.has(p.id)).length * .12 - set.filter(p => avoid.has(p.id)).length * .2 + set.filter(p => p.favorite).length * .03 + (clim === 'Frio' && o.camada ? .15 : 0) + rng() * .12;
+    const res = { o, score, h: r.score, why: r.why };
+    if (!bestAny || score > bestAny.score) bestAny = res;
+    // regra dura: nada de cores que brigam nem duas estampas juntas, a não ser que as peças travadas obriguem
+    if (r.ok && (!best || score > best.score)) best = res;
   }
-  return best;
+  return best || bestAny;
 }
 function apply(res, label) {
   if (!res) return toast('Nenhuma peça combina com esses filtros.');
-  const n = {}; for (const k of ['cima', 'baixo', 'pes', 'acess']) n[k] = res.o[k]?.id ?? null;
+  const n = {}; for (const k of SLOTS) n[k] = res.o[k]?.id ?? null;
   const d = {}; for (const [r] of ROWS) if (n[r] !== now()[r]?.id) d[r] = 'in-s';
-  setCur(n, d); toast(`${label} · combinação de cores ${scoreLabel(res.h)}`);
+  setCur(n, d); toast(`${label} · combinação ${scoreLabel(res.h)}${res.why ? ' · ' + res.why : ''}`);
 }
-const kept = () => { const o = now(), k = {}; for (const r of ['cima', 'baixo', 'pes', 'acess']) if (locks[r]) k[r] = o[r]; return k };
+const kept = () => { const o = now(), k = {}; for (const r of SLOTS) if (locks[r]) k[r] = o[r]; return k };
 const shuffle = () => (bump($('shuffle'), 'go'), apply(suggest(Math.random, kept()), 'Sorteado'));
 function lookOfDay() {
   const plan = D.plans.find(p => p.day === iso());
-  if (plan) { setCur({ cima: null, baixo: null, pes: null, acess: null, ...plan.items }, { cima: 'in-r', baixo: 'in-r', pes: 'in-r' }); return toast('Look do dia: o que você planejou para hoje') }
-  apply(suggest(mulberry(hash(iso())), kept()), 'Look do dia');
+  if (plan) { setCur(loadItems(plan.items), { cima: 'in-r', baixo: 'in-r', pes: 'in-r' }); return toast('Look do dia: o que você planejou para hoje') }
+  const w = todayWx(), clim = F.clim === 'Qualquer' && w ? climOf(w) : F.clim;
+  apply(suggest(mulberry(hash(iso())), kept(), { clim }), w ? `Look do dia · ${wx(w.code).icon} ${Math.round(w.max)}°` : 'Look do dia');
 }
 function matchWith(p) {
   const r = part(p); locks = { [r]: true }; go('montar');
@@ -194,11 +199,10 @@ function renderMontar() {
       `<div class="pic" data-r="${r}">${p ? `<div class="fit ${dir[r] || ''}">${pic(p)}</div>${lockBtn(r, label.toLowerCase())}<span class="tag" title="${esc(p.name)}"><span>${esc(p.name)}</span>${n > 1 ? `<em>${l.indexOf(p) + 1}/${n}</em>` : ''}</span>` : `<button class="ghost" data-a="${act}" data-r="${r}"${ready ? '' : ' disabled'}>${empty}</button>`}</div>` +
       `<button class="ar" data-a="step" data-r="${r}" data-d="1" aria-label="${label}: próxima"${off}>${chev(1)}</button></div>`;
   }).join(''));
-  if (accs().length) st.insertAdjacentHTML('beforeend', `<div class="acc"><button class="slot${o.acess ? ' on' : ''}" data-a="acc" aria-label="Acessório: ${o.acess ? esc(o.acess.name) : 'nenhum'}. Toque para trocar">${o.acess ? pic(o.acess) : '+ acessório'}</button>${o.acess ? lockBtn('acess', 'acessório') : ''}</div>`);
-  // as linhas dividem a altura disponível: com mais peças, cada uma encolhe em vez de vazar da tela
-  st.style.gridTemplateRows = ROWS.filter(([r]) => !(r === 'baixo' && dress)).map(([r]) => `minmax(0,${(WEIGHT[r] || 24) + (r === 'cima' && dress ? WEIGHT.baixo : 0)}fr)`).join(' ');
-  fitStage();
-  dir = {}; ls.set('of-sel', cur);
+  const ex = EXTRAS.filter(([s]) => list(s).length);
+  if (ex.length) st.insertAdjacentHTML('beforeend', `<div class="acc${ex.length > 3 ? ' many' : ''}">${ex.map(([s, label]) => `<div class="sl"><button class="slot${o[s] ? ' on' : ''}" data-a="acc" data-r="${s}" title="${label}" aria-label="${label}: ${o[s] ? esc(o[s].name) : 'nenhum'}. Toque para trocar">${o[s] ? pic(o[s]) : '+ ' + label.toLowerCase()}</button>${o[s] ? lockBtn(s, label.toLowerCase()) : ''}</div>`).join('')}</div>`);
+  if (isDress(o.cima)) st.querySelector('.row.cima').style.gridRow = '1 / span 2';
+  dir = {}; ls.set('of-sel', cur); renderToday();
   const any = D.pieces.length;
   for (const id of ['shuffle', 'daily', 'savebtn', 'wore', 'share']) $(id).disabled = !any;
   $('undo').disabled = !hist.length; $('redo').disabled = !fut.length; $('add').disabled = !ready;
@@ -245,7 +249,7 @@ addEventListener('resize', movePill);
 addEventListener('hashchange', () => show(location.hash.slice(1)));
 function renderView() { renderMontar(); ({ roupas: renderRoupas, looks: renderLooks, semana: renderSemana, perfil: renderStats })[view]?.() }
 
-const miniOf = items => { const o = look2o(items); return `<div class="mini">${ROWS.map(([r]) => o[r] ? `<div>${pic(o[r])}</div>` : '<div></div>').join('')}${o.acess ? `<div class="ma">${pic(o.acess)}</div>` : ''}</div>` };
+const miniOf = items => { const o = look2o(items); return `<div class="mini">${ROWS.map(([r]) => o[r] ? `<div>${pic(o[r])}</div>` : '<div></div>').join('')}${EXTRAS.some(([s]) => o[s]) ? `<div class="ma">${EXTRAS.filter(([s]) => o[s]).slice(0, 4).map(([s]) => `<div>${pic(o[s])}</div>`).join('')}</div>` : ''}</div>` };
 
 function renderRoupas() {
   const u = uses(), q = RF.q.trim().toLowerCase();
@@ -256,12 +260,12 @@ function renderRoupas() {
   $('fnever').setAttribute('aria-pressed', RF.never); $('fnophoto').setAttribute('aria-pressed', RF.nophoto);
   $('guide').hidden = !guideOn(); if (guideOn()) $('guide').innerHTML = guideHtml(false);
   const card = p => { const n = u.get(p.id) || 0; return `<div class="card"><button class="fav" data-a="pfav" data-id="${p.id}" aria-pressed="${p.favorite}" aria-label="${p.favorite ? 'Tirar dos favoritos' : 'Favoritar'} ${esc(p.name)}">★</button>` +
-    (hasPhoto(p) ? `<button class="th" data-a="wear" data-id="${p.id}" aria-label="Vestir ${esc(p.name)}">${pic(p)}</button>` : `<button class="th nophoto" data-a="edit" data-id="${p.id}" aria-label="Adicionar foto de ${esc(p.name)}"><span>Sem foto<br><u>Adicionar</u></span></button>`) +
-    `<div class="meta"><b>${esc(p.name)}</b><span>${dot(p.color)}${esc(colorName(p.color) || '—')} · ${esc(catOf(p))}${n ? ` · ${n}×` : ''}</span></div>` +
+    `<button class="th" data-a="wear" data-id="${p.id}" aria-label="Vestir ${esc(p.name)}">${pic(p)}</button>` +
+    `<div class="meta"><b>${esc(p.name)}</b><span>${dot(p.color)}${esc(colorName(p.color) || '—')} · ${esc(catOf(p))}${n ? ` · ${n}×` : ''}</span>${p.fate ? `<span class="fate">Separada para ${p.fate}</span>` : ''}</div>` +
     `<div class="row2"><button data-a="match" data-id="${p.id}">Combinar</button><button data-a="edit" data-id="${p.id}">Editar</button></div></div>` };
   $('rgrid').innerHTML = !D.pieces.length ? '<p class="empty">Nenhuma peça ainda. Toque em “+ Peça” e fotografe suas roupas em qualquer lugar: a IA recorta o fundo.</p>' :
-    !ps.length ? `<p class="empty">${RF.never && !never ? 'Todas as peças já foram usadas.' : RF.nophoto && !nophoto ? 'Todas as peças têm foto.' : 'Nenhuma peça com esses filtros.'}</p>` :
-    Object.keys(GROUP).map(k => { const l = ps.filter(p => p.kind === k); return l.length ? `<p class="sec">${GROUP[k]} · ${l.length}</p><div class="grid">${l.map(card).join('')}</div>` : '' }).join('');
+    !ps.length ? '<p class="empty">Nenhuma peça com esses filtros.</p>' :
+    Object.keys(GROUP).map(k => { const l = ps.filter(p => groupOf(p) === k); return l.length ? `<p class="sec">${GROUP[k]} · ${l.length}</p><div class="grid">${l.map(card).join('')}</div>` : '' }).join('');
 }
 
 const sameItems = (a, b) => ['cima', 'baixo', 'pes', 'acess'].every(k => (a?.[k] ?? null) === (b?.[k] ?? null));
@@ -288,33 +292,122 @@ function renderLooks() {
       `<div class="acts"><button class="solid" data-a="load" data-id="${l.id}">Vestir</button><button data-a="editlook" data-id="${l.id}">Editar</button><button data-a="sharelook" data-id="${l.id}">Compartilhar</button><button data-a="dellook" data-id="${l.id}" class="danger">Apagar</button></div></div></div>`).join('');
 }
 
+// ---------- semana: previsão do tempo e sugestão por dia ----------
+let WX = null, wxEdit = false;
+const salt = {};
+const todayWx = () => WX?.[iso()] || null;
+async function loadWx() {
+  const loc = getLoc(); if (!loc) { WX = null; return }
+  try { WX = await forecast(loc) } catch { WX = null }
+  if (view === 'semana') renderSemana(); renderToday();
+}
+// sugestões estáveis (mesma semente por dia), com o clima previsto e sem repetir peças entre os dias
+function weekSuggestions() {
+  const avoid = new Set(), out = {};
+  for (let i = 0; i < 7; i++) {
+    const day = iso(addDays(i)), plan = D.plans.find(p => p.day === day);
+    if (plan) { Object.values(plan.items || {}).forEach(id => avoid.add(id)); continue }
+    const res = suggest(mulberry(hash(day + ':' + (salt[day] || 0))), {}, { clim: climOf(WX?.[day]), occ: '', avoid });
+    if (res) { out[day] = res; Object.values(res.o).filter(Boolean).forEach(p => avoid.add(p.id)) }
+  }
+  return out;
+}
 function renderSemana() {
   const wd = new Intl.DateTimeFormat('pt-BR', { weekday: 'short' }), dm = new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit' });
+  const loc = getLoc(), sug = active().length ? weekSuggestions() : {};
+  $('wloc').innerHTML = loc ? `Previsão para ${esc(loc.name)} <button type="button" class="link" data-a="wxedit">trocar</button>` : 'Veja a previsão de cada dia e receba sugestões para o clima:';
+  $('wgeo').hidden = $('wcity').hidden = !!loc && !wxEdit;
+  $('wfill').disabled = !Object.keys(sug).length;
   $('week').innerHTML = Array.from({ length: 7 }, (_, i) => {
     const d = addDays(i), day = iso(d), plan = D.plans.find(p => p.day === day), lk = plan?.look_id && D.looks.find(l => l.id === plan.look_id);
-    return `<div class="day${i ? '' : ' today'}"><h3>${i ? wd.format(d).replace('.', '') : 'Hoje'}<small>${dm.format(d)}</small></h3>` +
-      (plan ? miniOf(plan.items) : '<div class="none">Sem plano</div>') + (lk ? `<p class="mute" style="font-size:12px">${esc(lk.name)}</p>` : '') +
-      `<div class="acts"><button data-a="plancur" data-day="${day}">Usar look atual</button><button data-a="planpick" data-day="${day}"${D.looks.length ? '' : ' disabled'}>Escolher look salvo</button>` +
+    const w = WX?.[day], c = climOf(w), sg = !plan && sug[day];
+    const wxt = w ? `<p class="wx" title="${wx(w.code).text}"><span aria-hidden="true">${wx(w.code).icon}</span> <b>${Math.round(w.max)}°</b> <span class="mute">${Math.round(w.min)}°</span><small>${c === 'Qualquer' ? 'Ameno' : c}${w.rain >= 60 ? ' · leve guarda-chuva' : ''}</small></p>` : '';
+    return `<div class="day${i ? '' : ' today'}"><h3>${i ? wd.format(d).replace('.', '') : 'Hoje'}<small>${dm.format(d)}</small></h3>${wxt}` +
+      (plan ? miniOf(plan.items) : sg ? `<div class="sug">${miniOf(itemsOf(sg.o))}<span>Sugestão</span></div>` : '<div class="none">Sem plano</div>') + (lk ? `<p class="mute" style="font-size:12px">${esc(lk.name)}</p>` : '') +
+      '<div class="acts">' + (sg ? `<button class="solid" data-a="plansug" data-day="${day}">Usar sugestão</button><button data-a="plannext" data-day="${day}">Outra sugestão</button>` : '') +
+      `<button data-a="plancur" data-day="${day}">Usar look atual</button><button data-a="planpick" data-day="${day}"${D.looks.length ? '' : ' disabled'}>Escolher look salvo</button>` +
       (plan ? `<button class="solid" data-a="planwear" data-day="${day}">Vestir</button><button class="quiet" data-a="planclear" data-day="${day}">Limpar</button>` : '') + '</div></div>';
   }).join('');
 }
+$('wfill').onclick = async () => {
+  const sug = weekSuggestions(), days = Object.keys(sug); if (!days.length) return toast('A semana já está planejada. Limpe um dia para sortear de novo.');
+  const b = $('wfill'); b.disabled = true; let n = 0;
+  for (const day of days) if (await save('plans', { day, items: itemsOf(sug[day].o), look_id: null }, D.plans.find(p => p.day === day)?.id)) n++;
+  b.disabled = false; toast(n === 1 ? '1 dia planejado' : `${n} dias planejados`);
+};
+const useLoc = async get => { try { setLoc(await get()); wxEdit = false; WX = null; renderSemana(); await loadWx() } catch (e) { toast('Previsão: ' + msg(e)) } };
+$('wgeo').onclick = () => useLoc(locate);
+$('wcity').onsubmit = e => { e.preventDefault(); const q = $('wcityq').value.trim(); if (q) useLoc(() => findCity(q)) };
+
+// ---------- atalho “Usei hoje” no montador ----------
+function renderToday() {
+  const el = $('today'); if (!ready || !active().length) { el.hidden = true; return }
+  const w = todayWx(), wt = w ? `<span aria-hidden="true">${wx(w.code).icon}</span> ${Math.round(w.max)}° · ` : '', worn = wornOn(iso()), plan = D.plans.find(p => p.day === iso()), items = currentItems();
+  el.innerHTML = worn ? `<span>${wt}✓ Look de hoje registrado</span>` + (sameItems(worn.items, items) ? '' : '<span class="acts"><button data-a="wearnow">Trocar pelo look atual</button></span>')
+    : plan && !sameItems(plan.items, items) ? `<span>${wt}Você planejou um look para hoje</span><span class="acts"><button class="solid" data-a="wearplan">Vestir e registrar</button><button data-a="wearnow">Usei o atual</button></span>`
+    : `<span>${wt}O que você está vestindo hoje?</span><span class="acts"><button class="solid" data-a="wearnow">Usei este look hoje</button></span>`;
+  el.classList.toggle('done', !!worn); el.hidden = false;
+}
+
+// ---------- lembrete diário ----------
+// Sem servidor de push: o aviso sai com o Outfit aberto (mesmo em outra aba) e, sem permissão, vira um aviso dentro do app.
+const remindCfg = () => ls.get('of-remind', { on: false, at: '08:00' });
+let rTimer;
+async function notify(body) {
+  try {
+    if (!('Notification' in window) || Notification.permission !== 'granted') return false;
+    const reg = await navigator.serviceWorker?.getRegistration?.();
+    if (reg) await reg.showNotification('Outfit', { body, tag: 'outfit-hoje' });
+    else { const n = new Notification('Outfit', { body, tag: 'outfit-hoje' }); n.onclick = () => { focus(); go('montar'); n.close() } }
+    return true;
+  } catch { return false }
+}
+function scheduleReminder() {
+  clearTimeout(rTimer); const c = remindCfg(); if (!c.on || !ready || !me) return;
+  const [h, m] = c.at.split(':').map(Number), t = new Date(); t.setHours(h, m, 0, 0);
+  const fire = () => {
+    if (wornOn(iso()) || ls.get('of-remind-last', '') === iso()) return;
+    ls.set('of-remind-last', iso()); notify('O que você está vestindo hoje? Registre o look para alimentar as estatísticas.');
+    toast('Lembrete: registre o look de hoje'); if (view === 'montar') renderToday();
+  };
+  if (t <= Date.now()) { fire(); t.setDate(t.getDate() + 1) }
+  rTimer = setTimeout(scheduleReminder, Math.min(t - Date.now() + 1000, 2 ** 31 - 1));
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { scheduleReminder(); if (ready && WX && !WX[iso()]) loadWx() } });
+document.addEventListener('change', async e => {
+  if (e.target.id !== 'rem-on' && e.target.id !== 'rem-at') return;
+  const c = { on: $('rem-on').checked, at: $('rem-at').value || '08:00' };
+  if (c.on && e.target.id === 'rem-on' && 'Notification' in window && Notification.permission === 'default') await Notification.requestPermission().catch(() => { });
+  ls.set('of-remind', c); scheduleReminder();
+  toast(c.on ? `Lembrete todo dia às ${c.at}` : 'Lembrete desligado');
+});
 
 function renderStats() {
-  const u = uses(), P = D.pieces, n = k => P.filter(p => p.kind === k).length;
-  const combos2 = combos();
+  const u = uses(), last = lastWorn(), P = active(), out = D.pieces.filter(p => p.fate), n = k => P.filter(p => groupOf(p) === k).length;
+  const tops = n('cima'), dress = n('unica'), bot = n('baixo'), sh = n('pes');
+  const combos = (tops * bot + dress) * Math.max(sh, 1) * (tops * bot + dress ? 1 : 0);
   const days = new Set(D.wears.map(w => w.day)).size;
   const bars = (rows, color) => { const mx = Math.max(1, ...rows.map(r => r[1])); return rows.map(([k, v, h]) => `<div class="barrow"><span>${h ? dot(h) : ''}${esc(k)}</span><i style="width:${v / mx * 100}%;${color && HEX.test(h || '') ? `background:${h}` : ''}"></i><em>${v}</em></div>`).join('') };
   const byColor = {}; for (const p of P) { const c = colorName(p.color) || 'Sem cor'; byColor[c] = (byColor[c] || 0) + 1 }
   const byCat = {}; for (const p of P) byCat[catOf(p)] = (byCat[catOf(p)] || 0) + 1;
   const top = P.filter(p => u.get(p.id)).sort((a, b) => u.get(b.id) - u.get(a.id)).slice(0, 6), never = P.filter(p => !u.get(p.id));
+  // sem uso há 60 dias: o último uso (ou o cadastro, se nunca foi usada) ficou para trás
+  const lim = iso(addDays(-60)), since = p => last.get(p.id) || p.created_at?.slice(0, 10) || '';
+  const idle = P.filter(p => since(p) && since(p) <= lim).sort((a, b) => since(a) < since(b) ? -1 : 1);
+  const dm = d => d.split('-').reverse().slice(0, 2).join('/') + '/' + d.slice(2, 4);
+  const fateBtns = p => `<span class="acts"><button class="quiet" data-a="fate" data-f="doar" data-id="${p.id}" aria-label="Separar ${esc(p.name)} para doar">Doar</button><button class="quiet" data-a="fate" data-f="vender" data-id="${p.id}" aria-label="Separar ${esc(p.name)} para vender">Vender</button></span>`;
+  const rc = remindCfg();
   const byOcc = {}; for (const l of D.looks) byOcc[l.occasion] = (byOcc[l.occasion] || 0) + 1;
   renderAvatar();
   $('kpis').innerHTML = `<div class="kpis"><div class="kpi"><b>${P.length}</b><span>${P.length === 1 ? 'peça' : 'peças'}</span></div><div class="kpi"><b>${fmt(combos2)}</b><span>${combos2 === 1 ? 'combinação possível' : 'combinações possíveis'}</span></div><div class="kpi"><b>${D.looks.length}</b><span>${D.looks.length === 1 ? 'look salvo' : 'looks salvos'}</span></div><div class="kpi"><b>${days}</b><span>${days === 1 ? 'dia com look registrado' : 'dias com look registrado'}</span></div></div>`;
   $('stats').innerHTML = !P.length ? '<p class="empty">Adicione peças para ver os números do seu guarda-roupa.</p>' :
     `<div class="panels"><div class="panel"><h3>Cores predominantes</h3>${bars(Object.entries(byColor).sort((a, b) => b[1] - a[1]).map(([k, v]) => [k, v, colorHex(k)]), true)}</div>` +
     `<div class="panel"><h3>Por categoria</h3>${bars(Object.entries(byCat).sort((a, b) => b[1] - a[1]))}</div>` +
-    `<div class="panel"><h3>Mais usadas</h3>${top.length ? top.map(p => `<div class="used">${pic(p)}<span>${esc(p.name)}</span><em class="mute">${u.get(p.id)}×</em></div>`).join('') : '<p class="mute">Toque em “Usei hoje” no montador para registrar o que você vestiu.</p>'}</div>` +
+    `<div class="panel"><h3>Mais usadas</h3>${top.length ? top.map(p => `<div class="used">${pic(p)}<span>${esc(p.name)}</span><em class="mute">${u.get(p.id)}×</em></div>`).join('') : '<p class="mute">Registre o que você vestiu pelo atalho no topo do montador ou ligue o lembrete diário aqui embaixo.</p>'}</div>` +
     `<div class="panel"><h3>Nunca usadas · ${never.length}</h3>${never.slice(0, 6).map(p => `<div class="used">${pic(p)}<span>${esc(p.name)}</span><button class="quiet" data-a="match" data-id="${p.id}">Combinar</button></div>`).join('') || '<p class="mute">Todas as peças já foram usadas.</p>'}</div>` +
+    `<div class="panel"><h3>Sem uso há 60 dias · ${idle.length}</h3>${idle.slice(0, 8).map(p => `<div class="used">${pic(p)}<span>${esc(p.name)}<small>${last.get(p.id) ? 'usada pela última vez em ' + dm(last.get(p.id)) : 'nunca usada desde ' + dm(since(p))}</small></span>${fateBtns(p)}</div>`).join('') || '<p class="mute">Nenhuma peça parada há mais de 60 dias.</p>'}</div>` +
+    (out.length ? `<div class="panel"><h3>Separadas para doar ou vender · ${out.length}</h3>${out.map(p => `<div class="used">${pic(p)}<span>${esc(p.name)}<small>para ${p.fate}</small></span><span class="acts"><button class="quiet" data-a="fate" data-f="" data-id="${p.id}">Voltar</button><button class="quiet" data-a="gone" data-id="${p.id}">Já saiu</button></span></div>`).join('')}<p class="mute small">Peças separadas não entram nos sorteios. “Já saiu” apaga a peça.</p></div>` : '') +
+    `<div class="panel"><h3>Lembrete diário</h3><label class="ck"><input type="checkbox" id="rem-on"${rc.on ? ' checked' : ''}>Me lembrar de registrar o look</label><label>Horário<input type="time" id="rem-at" value="${esc(rc.at)}"></label><p class="mute small">O aviso aparece com o Outfit aberto, mesmo em outra aba. Sem permissão de notificação, ele aparece dentro do app.</p></div>` +
     (D.looks.length ? `<div class="panel"><h3>Looks por ocasião</h3>${bars(Object.entries(byOcc).sort((a, b) => b[1] - a[1]))}</div>` : '') + '</div>';
 }
 
@@ -344,14 +437,14 @@ const A = {
   guideoff() { ls.set('of-guide-off', true); renderView(); toast('Guia escondido. Ele não volta a aparecer neste aparelho.') },
   clearf() { setFilter('clim', 'Qualquer'); setFilter('occ', '') },
   lock(b) { const r = b.dataset.r; locks[r] = !locks[r]; renderMontar(); bump($('stage').querySelector(`.lock[data-r="${r}"]`)); toast(locks[r] ? 'Peça travada: o sorteio não troca ela' : 'Peça destravada') },
-  acc() { const l = [null, ...accs().filter(p => eligible(p) || p.id === cur.acess)], i = l.findIndex(p => (p?.id ?? null) === (cur.acess ?? null)); setCur({ ...cur, acess: l[(i + 1) % l.length]?.id ?? null }) },
+  acc(b) { const s = b.dataset.r, l = [null, ...list(s).filter(p => eligible(p) || p.id === cur[s])], i = l.findIndex(p => (p?.id ?? null) === (cur[s] ?? null)); setCur({ ...cur, [s]: l[(i + 1) % l.length]?.id ?? null }) },
   edit(b) { openP(find(b.dataset.id)) },
-  wear(b) { const p = find(b.dataset.id); if (p.kind === 'acess') setCur({ ...cur, acess: p.id }); else { const n = { ...cur, [part(p)]: p.id }; if (part(p) === 'baixo' && isDress(now().cima)) n.cima = null; setCur(n, { [part(p)]: 'in-r' }) } go('montar'); toast(p.name + ' no look') },
+  wear(b) { const p = find(b.dataset.id), s = slotOf(p), n = { ...cur, [s]: p.id }; if (s === 'baixo' && isDress(now().cima)) n.cima = null; setCur(n, { [s]: 'in-r' }); go('montar'); toast(p.name + ' no look') },
   match(b) { matchWith(find(b.dataset.id)) },
   async pfav(b) { const p = find(b.dataset.id); if (await save('pieces', { favorite: !p.favorite }, p.id)) bump(document.querySelector(`[data-a=pfav][data-id="${p.id}"]`)) },
   async lfav(b) { const l = D.looks.find(x => x.id === b.dataset.id); if (await save('looks', { favorite: !l.favorite }, l.id)) bump(document.querySelector(`[data-a=lfav][data-id="${l.id}"]`)) },
   locc(b) { LF.occ = b.dataset.o; renderLooks() },
-  load(b) { const l = D.looks.find(x => x.id === b.dataset.id); editing = null; setCur({ cima: null, baixo: null, pes: null, acess: null, ...l.items }, { cima: 'in-r', baixo: 'in-r', pes: 'in-r' }); go('montar') },
+  load(b) { const l = D.looks.find(x => x.id === b.dataset.id); editing = null; setCur(loadItems(l.items), { cima: 'in-r', baixo: 'in-r', pes: 'in-r' }); go('montar') },
   editlook(b) { A.load(b); editing = D.looks.find(x => x.id === b.dataset.id); renderMontar(); toast('Troque as peças e toque em “Atualizar look”') },
   async updlook() { if (!editing) return; const r = await save('looks', { items: currentItems() }, editing.id); if (r) { toast('Look atualizado: ' + r.name); editing = null; renderMontar() } },
   endedit() { editing = null; renderMontar() },
@@ -364,7 +457,14 @@ const A = {
     $('pickd').showModal();
   },
   async pickone(b) { const l = D.looks.find(x => x.id === b.dataset.id); $('pickd').close(); await setPlan(pickDay, l.items, l.id) },
-  planwear(b) { const p = D.plans.find(x => x.day === b.dataset.day); setCur({ cima: null, baixo: null, pes: null, acess: null, ...p.items }, { cima: 'in-r', baixo: 'in-r', pes: 'in-r' }); go('montar') },
+  planwear(b) { const p = D.plans.find(x => x.day === b.dataset.day); setCur(loadItems(p.items), { cima: 'in-r', baixo: 'in-r', pes: 'in-r' }); go('montar') },
+  async plansug(b) { const r = weekSuggestions()[b.dataset.day]; if (r) await setPlan(b.dataset.day, itemsOf(r.o)) },
+  plannext(b) { const d = b.dataset.day; salt[d] = (salt[d] || 0) + 1; renderSemana() },
+  wxedit() { wxEdit = true; renderSemana(); $('wcityq').focus() },
+  wearnow() { registerWear(currentItems()) },
+  wearplan() { const p = D.plans.find(x => x.day === iso()); if (!p) return; setCur(loadItems(p.items), { cima: 'in-r', baixo: 'in-r', pes: 'in-r' }); registerWear(normItems(p.items)) },
+  async fate(b) { const p = find(b.dataset.id), f = b.dataset.f || null; if (await save('pieces', { fate: f }, p.id)) toast(f ? `${p.name} separada para ${f}. Ela não entra mais nos sorteios.` : `${p.name} voltou para o guarda-roupa`) },
+  async gone(b) { if (sure(b)) await del('pieces', b.dataset.id) },
   async planclear(b) { const p = D.plans.find(x => x.day === b.dataset.day); if (p) await del('plans', p.id) },
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b && !b.disabled) A[b.dataset.a]?.(b) });
@@ -405,12 +505,17 @@ $('sf').onsubmit = async e => {
   const r = await save('looks', { name: $('lookname').value.trim() || 'Look ' + (D.looks.length + 1), occasion: $('lookocc').value, favorite: $('lookfav').checked, items: currentItems() });
   b.disabled = false; if (r) { $('sd').close(); editing = null; renderMontar(); bump($('stage'), 'saved'); toast('Look salvo: ' + r.name) }
 };
-$('wore').onclick = async () => {
-  const items = currentItems(), look = editing || D.looks.find(l => sameItems(l.items, items));
-  if (await save('wears', { day: iso(), items, look_id: look?.id || null })) toast('Registrado: você usou esse look hoje');
-};
-// ---------- compartilhar: imagem para stories (1080×1920) com a marca ----------
-$('share').onclick = () => { const items = currentItems(); shareImage(items, $('share'), editing || D.looks.find(l => sameItems(l.items, items))) };
+// um registro por dia: tocar de novo troca o look registrado em vez de duplicar
+const sameItems = (a, b) => { const x = normItems(a), y = normItems(b); return SLOTS.every(k => (x[k] ?? null) === (y[k] ?? null)) };
+const wornOn = day => D.wears.find(w => w.day === day);
+async function registerWear(items, day = iso()) {
+  const look = editing && sameItems(editing.items, items) ? editing : D.looks.find(l => sameItems(l.items, items)), prev = wornOn(day);
+  const r = await save('wears', { day, items, look_id: look?.id || null }, prev?.id);
+  if (r) { bump($('stage'), 'saved'); toast(prev ? 'Look de hoje atualizado' : 'Registrado: você usou esse look hoje') }
+  return r;
+}
+$('wore').onclick = () => registerWear(currentItems());
+$('share').onclick = () => shareImage(currentItems(), $('share'));
 const loadImg = s => new Promise((ok, no) => { const i = new Image; i.onload = () => ok(i); i.onerror = no; i.src = s });
 // logo da marca (public/brand/outfit-logo.svg); se o arquivo não existir, escreve o nome em Instrument Serif
 let logoP = null;
@@ -470,13 +575,16 @@ let shared = null;
 async function shareImage(items, btn, look) {
   const label = btn.textContent; btn.disabled = true; btn.textContent = 'Gerando…';
   try {
-    const c = await storyCanvas(items, look), bl = await new Promise(r => c.toBlob(r, 'image/png'));
-    const slug = (look?.name || 'look-do-dia').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'look';
-    if (shared) URL.revokeObjectURL(shared.url);
-    shared = { file: new File([bl], `outfit-${slug}.png`, { type: 'image/png' }), url: URL.createObjectURL(bl), name: look?.name || 'Look do dia' };
-    $('shimg').src = shared.url; $('shimg').alt = `Imagem do look ${shared.name} para stories`;
-    $('shgo').hidden = !navigator.canShare?.({ files: [shared.file] }); $('shdl').classList.toggle('solid', $('shgo').hidden);
-    $('shd').showModal();
+    const W = 1080, H = 1920, c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'); x.fillStyle = '#0a0a0a'; x.fillRect(0, 0, W, H);
+    const o = look2o(items), box = { cima: [140, 200, 800, 608], baixo: [140, 790, 800, 760], pes: [140, 1580, 800, 250] };
+    EXTRAS.filter(([s]) => o[s]).forEach(([s], i) => box[s] = [850, 260 + i * 250, 200, 230]);
+    if (isDress(o.cima)) { box.cima = [140, 200, 800, 1340]; o.baixo = null }
+    const g = x.createRadialGradient(W / 2, 1800, 10, W / 2, 1800, 420); g.addColorStop(0, '#ffffffb0'); g.addColorStop(.45, '#ffffff40'); g.addColorStop(1, '#ffffff00');
+    x.save(); x.translate(0, 1800); x.scale(1, .28); x.translate(0, -1800); x.fillStyle = g; x.fillRect(0, 1300, W, 1000); x.restore();
+    for (const r of SLOTS) { const p = o[r]; if (!box[r]) continue; if (!p || !IMG.test(p.img)) continue; const im = await loadImg(p.img); const [bx, by, bw, bh] = box[r], k = Math.min(bw / im.naturalWidth, bh / im.naturalHeight), w = im.naturalWidth * k, h = im.naturalHeight * k; x.drawImage(im, bx + (bw - w) / 2, by + (bh - h) / 2, w, h) }
+    const bl = await new Promise(r => c.toBlob(r, 'image/png')), f = new File([bl], 'outfit.png', { type: 'image/png' });
+    if (navigator.canShare?.({ files: [f] }) && matchMedia('(pointer:coarse)').matches) await navigator.share({ files: [f] }).catch(() => { });
+    else { const a = document.createElement('a'); a.href = URL.createObjectURL(bl); a.download = 'outfit.png'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); toast('Imagem baixada (1080×1920)') }
   } catch { toast('Não consegui gerar a imagem.') }
   btn.disabled = false; btn.textContent = label;
 }
@@ -488,6 +596,7 @@ $('shclose').onclick = () => $('shd').close();
 let thumbs = [], ed = null, files = [], bmp = null, blob = null, url = '', mode = 'ia', busy = '', gen = 0, detected = null;
 $('pcat').innerHTML = Object.keys(CATS).map(k => `<optgroup label="${GROUP[k]}">${opts(CATS[k])}</optgroup>`).join('');
 $('pcol').innerHTML = '<option value="">Automática</option>' + opts(COLORS.map(c => c[0]));
+$('ppat').innerHTML = opts(PATTERNS);
 $('pocc').innerHTML = OCC.map(o => `<button type="button" data-o="${o}" aria-pressed="false">${o}</button>`).join('');
 $('pocc').onclick = e => { const b = e.target.closest('[data-o]'); if (b) b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true') };
 const swatch = () => { const h = $('pcol').value ? colorHex($('pcol').value) : detected || ed?.color; $('pswatch').style.background = HEX.test(h || '') ? h : 'transparent'; $('pcol').options[0].textContent = 'Automática' + (detected || ed?.color ? ` (${colorName(detected || ed?.color)})` : '') };
@@ -503,8 +612,8 @@ const preview = () => {
 const status = t => { busy = t; preview() };
 const hanger = '<svg viewBox="-190 -290 380 540" aria-hidden="true"><g class="sw"><use href="#lg-str"/><use href="#lg-tag"/></g></svg>';
 function openP(p, r) {
-  ed = p || null; files = []; thumbs.forEach(u => URL.revokeObjectURL(u)); thumbs = []; bmp = blob = null; detected = null; $('photo').value = $('cam').value = ''; $('dt').textContent = p ? 'Editar peça' : 'Nova peça';
-  $('pname').value = p?.name || ''; $('pcat').value = p ? catOf(p) : CATS[r || 'cima'][0]; $('pclim').value = p?.clim || 'Qualquer'; $('pfav').checked = !!p?.favorite;
+  ed = p || null; files = []; bmp = blob = null; detected = null; $('photo').value = $('cam').value = ''; $('dt').textContent = p ? 'Editar peça' : 'Nova peça';
+  $('pname').value = p?.name || ''; $('pcat').value = p ? catOf(p) : (CATS[r] || CATS.cima)[0]; $('ppat').value = p?.pattern || 'Lisa'; $('pclim').value = p?.clim || 'Qualquer'; $('pfav').checked = !!p?.favorite;
   $('pcol').value = ''; document.querySelectorAll('#pocc [data-o]').forEach(b => b.setAttribute('aria-pressed', !!p?.occasions?.includes(b.dataset.o)));
   $('pdel').hidden = !p; busy = ''; preview(); swatch();
   if (!$('dlg').open) $('dlg').showModal();
@@ -534,7 +643,7 @@ $('tol').onchange = refresh;
 const dataUrl = bl => new Promise((r, j) => { const f = new FileReader; f.onload = () => r(f.result); f.onerror = j; f.readAsDataURL(bl) });
 $('pf').onsubmit = async e => {
   e.preventDefault(); const b = $('psave'); if (busy) return; b.disabled = true;
-  const category = $('pcat').value, kind = kindOf(category), base = $('pname').value.trim() || category, clim = $('pclim').value, favorite = $('pfav').checked;
+  const category = $('pcat').value, kind = dbKind(category), pattern = $('ppat').value, base = $('pname').value.trim() || category, clim = $('pclim').value, favorite = $('pfav').checked;
   const occasions = [...document.querySelectorAll('#pocc [aria-pressed=true]')].map(x => x.dataset.o), chosen = $('pcol').value ? colorHex($('pcol').value) : null;
   try {
     if (files.length > 1) {
@@ -542,15 +651,15 @@ $('pf').onsubmit = async e => {
       for (const f of files) {
         b.textContent = `Salvando ${++n} de ${files.length}…`;
         const img = await dataUrl(await cut(await createImageBitmap(f), mode, +$('tol').value, status)), color = chosen || await dominant(img).catch(() => null);
-        if (!await save('pieces', { name: base + ' ' + n, kind, category, clim, favorite, occasions, color, img })) break;
+        if (!await save('pieces', { name: base + ' ' + n, kind, category, pattern, clim, favorite, occasions, color, img })) break;
       }
       status(''); $('dlg').close(); toast(files.length + ' peças adicionadas');
     } else {
       if (!blob && !ed) { toast('Escolha ou tire uma foto da peça.'); b.disabled = false; return }
-      const row = { name: base, kind, category, clim, favorite, occasions, color: chosen || detected || ed?.color || null };
+      const row = { name: base, kind, category, pattern, clim, favorite, occasions, color: chosen || detected || ed?.color || null };
       if (blob) row.img = await dataUrl(blob);
       const o = await save('pieces', row, ed?.id);
-      if (o) { if (!ed) setCur(o.kind === 'acess' ? { ...cur, acess: o.id } : { ...cur, [part(o)]: o.id }); $('dlg').close(); toast('Peça salva: ' + o.name) }
+      if (o) { if (!ed && !o.fate) setCur({ ...cur, [slotOf(o)]: o.id }); $('dlg').close(); toast('Peça salva: ' + o.name) }
     }
   } catch (x) { status(''); toast('A foto não foi salva: ' + msg(x)) }
   b.disabled = false; b.textContent = 'Salvar';
@@ -564,12 +673,13 @@ async function loadAll() {
   try {
     const r = await Promise.all(['pieces', 'looks', 'wears', 'plans'].map(t => api.list(t)));
     [D.pieces, D.looks, D.wears, D.plans] = r; ready = true; setOffline(false); persist();
+    const n = normItems(cur); for (const [s] of EXTRAS) if (slotOf(find(cur[s])) !== s) cur[s] = n[s] ?? null;
   } catch (e) {
     const s = !DEMO && me?.id ? await snap.get(me.id) : null;
     if (s?.data) { Object.assign(D, s.data); ready = true; setOffline(true, s.at) }
     else toast('Erro ao abrir: ' + msg(e));
   }
-  renderView(); if (!offline) fillColors();
+  renderView(); if (!offline) { fillColors(); loadWx() } scheduleReminder();
 }
 function setOffline(on, at) {
   offline = on; let b = $('offline');
