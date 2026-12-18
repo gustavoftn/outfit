@@ -87,12 +87,15 @@ const msg = e => e?.message || String(e || 'erro');
 const iso = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const addDays = (n, d = new Date()) => { const x = new Date(d); x.setDate(x.getDate() + n); return x };
 const fmt = n => new Intl.NumberFormat('pt-BR').format(n);
-let tm; const toast = t => {
-  const el = $('toast'); el.textContent = t; el.classList.remove('out'); el.hidden = false; el.style.animation = 'none'; el.offsetWidth; el.style.animation = '';
-  clearTimeout(tm); tm = setTimeout(() => { el.classList.add('out'); tm = setTimeout(() => el.hidden = true, 220) }, 3800);
-};
-// animações: repete uma classe de animação num elemento
-const bump = (el, c = 'pop') => { if (!el) return; el.classList.remove(c); el.offsetWidth; el.classList.add(c); el.addEventListener('animationend', () => el.classList.remove(c), { once: true }) };
+const pl = (n, one, many) => `${fmt(n)} ${n === 1 ? one : many}`;
+const dayOf = s => { const [y, m, d] = String(s).slice(0, 10).split('-').map(Number); return new Date(y, m - 1, d) };
+const shortDate = s => new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'short' }).format(typeof s === 'string' && s.length > 10 ? new Date(s) : dayOf(s)).replace('.', '');
+function ago(day) {
+  const n = Math.round((dayOf(iso()) - dayOf(day)) / 864e5);
+  return n <= 0 ? 'hoje' : n === 1 ? 'ontem' : n < 30 ? `há ${n} dias` : shortDate(day);
+}
+const hasPhoto = p => IMG.test(p?.img || '');
+let tm; const toast = t => { $('toast').textContent = t; $('toast').hidden = false; clearTimeout(tm); tm = setTimeout(() => $('toast').hidden = true, 3800) };
 const sure = b => { if (b.dataset.ok) return true; b.dataset.ok = 1; const t = b.textContent; b.textContent = 'Apagar mesmo?'; setTimeout(() => { delete b.dataset.ok; b.textContent = t }, 3000); return false };
 const opts = (list, sel) => list.map(v => `<option${v === sel ? ' selected' : ''}>${esc(v)}</option>`).join('');
 const mulberry = a => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 };
@@ -102,8 +105,8 @@ const hash = s => [...s].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 1677761
 const D = { pieces: [], looks: [], wears: [], plans: [] };
 let ready = false, cur = ls.get('of-sel', {}), hist = [], fut = [], locks = {}, dir = {}, row = 0, editing = null, view = 'montar';
 const F = { clim: 'Qualquer', occ: '' };
-const RF = { q: '', cat: '', col: '', clim: '', occ: '', fav: false };
-let LF = { occ: '', fav: false };
+const RF = { q: '', cat: '', col: '', clim: '', occ: '', fav: false, never: false, nophoto: false };
+let LF = { occ: '', fav: false, sort: 'fav' };
 const find = id => D.pieces.find(p => p.id === id);
 const fits = (p, clim, occ) => (clim === 'Qualquer' || p.clim === 'Qualquer' || p.clim === clim) && (!occ || !p.occasions?.length || p.occasions.includes(occ));
 const eligible = p => fits(p, F.clim, F.occ);
@@ -183,15 +186,17 @@ function matchWith(p) {
 const chev = d => `<svg viewBox="0 0 30 46" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="${d ? 'M4 4L26 23 4 42' : 'M26 4L4 23 26 42'}"/></svg>`;
 const lockSvg = on => `<svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="${on ? 'M8 11V7a4 4 0 0 1 8 0v4' : 'M8 11V7a4 4 0 0 1 7.5-2'}"/></svg>`;
 const lockBtn = (r, label) => `<button class="lock" data-a="lock" data-r="${r}" aria-pressed="${!!locks[r]}" aria-label="${locks[r] ? 'Destravar' : 'Travar'} ${label} no sorteio">${lockSvg(locks[r])}</button>`;
+// altura relativa de cada linha do montador; linhas novas (casaco, boné…) entram com o peso padrão
+const WEIGHT = { cima: 31, baixo: 45, pes: 16 };
 function renderMontar() {
-  const o = now(), st = $('stage'); st.querySelectorAll('.row,.acc').forEach(e => e.remove());
+  const o = now(), st = $('stage'), dress = isDress(o.cima); st.querySelectorAll('.row,.acc').forEach(e => e.remove());
   st.insertAdjacentHTML('beforeend', ROWS.map(([r, label]) => {
-    const p = o[r], l = rowList(r), n = l.length, hide = r === 'baixo' && isDress(o.cima);
+    const p = o[r], l = rowList(r), n = l.length, hide = r === 'baixo' && dress;
     const [act, empty] = !ready ? ['', 'Carregando…'] : n ? ['step" data-d="1', 'Escolher ' + label.toLowerCase()] : list(r).length ? ['clearf', 'Nenhuma peça para esse filtro · limpar filtros'] : ['addp', 'Adicionar ' + label.toLowerCase()];
     const off = n < (p ? 2 : 1) ? ' disabled' : '';
-    return `<div class="row ${r}" data-r="${r}"${hide ? ' style="visibility:hidden"' : ''}>` +
+    return `<div class="row ${r}" data-r="${r}"${hide ? ' hidden' : ''}>` +
       `<button class="ar" data-a="step" data-r="${r}" data-d="-1" aria-label="${label}: anterior"${off}>${chev(0)}</button>` +
-      `<div class="pic" data-r="${r}">${p ? `<div class="fit ${dir[r] || ''}">${pic(p)}</div>${lockBtn(r, label.toLowerCase())}<span class="tag">${esc(p.name)} · ${l.indexOf(p) + 1}/${n}</span>` : `<button class="ghost" data-a="${act}" data-r="${r}"${ready ? '' : ' disabled'}>${empty}</button>`}</div>` +
+      `<div class="pic" data-r="${r}">${p ? `<div class="fit ${dir[r] || ''}">${pic(p)}</div>${lockBtn(r, label.toLowerCase())}<span class="tag" title="${esc(p.name)}"><span>${esc(p.name)}</span>${n > 1 ? `<em>${l.indexOf(p) + 1}/${n}</em>` : ''}</span>` : `<button class="ghost" data-a="${act}" data-r="${r}"${ready ? '' : ' disabled'}>${empty}</button>`}</div>` +
       `<button class="ar" data-a="step" data-r="${r}" data-d="1" aria-label="${label}: próxima"${off}>${chev(1)}</button></div>`;
   }).join(''));
   const ex = EXTRAS.filter(([s]) => list(s).length);
@@ -201,6 +206,8 @@ function renderMontar() {
   const any = D.pieces.length;
   for (const id of ['shuffle', 'daily', 'savebtn', 'wore', 'share']) $(id).disabled = !any;
   $('undo').disabled = !hist.length; $('redo').disabled = !fut.length; $('add').disabled = !ready;
+  $('guide-m').hidden = !(guideOn() && !editing);
+  if (!$('guide-m').hidden) $('guide-m').innerHTML = guideHtml(true);
   $('editing').hidden = !editing;
   if (editing) $('editing').innerHTML = `<span>Editando “${esc(editing.name)}”</span><span class="acts"><button class="solid" data-a="updlook">Atualizar look</button><button data-a="endedit">Sair da edição</button></span>`;
 }
@@ -209,6 +216,14 @@ function step(r, d) {
   const n = i < 0 ? l[0] : l[(i + d + l.length) % l.length];
   setCur({ ...cur, [r]: n.id }, { [r]: d > 0 ? 'in-r' : 'in-l' }); $('stage').querySelector(`.ar[data-r="${r}"][data-d="${d}"]`)?.focus();
 }
+// o palco ocupa a altura que sobra entre o topo e os botões, para o look inteiro caber na tela sem rolar
+function fitStage() {
+  const st = $('stage'), dock = document.querySelector('#v-montar .dock'); if (view !== 'montar' || !st.offsetParent) return;
+  const m = getComputedStyle(dock), hint = document.querySelector('#v-montar .hint'), nav = parseFloat(getComputedStyle(document.querySelector('.app')).paddingBottom) || 0;
+  const below = dock.offsetHeight + parseFloat(m.marginTop) + parseFloat(m.marginBottom) + (hint.offsetParent ? hint.offsetHeight + 10 : 0) + nav + 28;
+  st.style.height = Math.round(Math.max(260, Math.min(820, innerHeight - (st.getBoundingClientRect().top + scrollY) - below))) + 'px';
+}
+addEventListener('resize', fitStage);
 function setFilter(k, v) {
   F[k] = v; document.querySelectorAll('#fclim [data-c]').forEach(b => b.setAttribute('aria-pressed', b.dataset.c === F.clim)); $('focc').value = F.occ; renderMontar();
 }
@@ -238,8 +253,12 @@ const miniOf = items => { const o = look2o(items); return `<div class="mini">${R
 
 function renderRoupas() {
   const u = uses(), q = RF.q.trim().toLowerCase();
-  const ps = D.pieces.filter(p => (!q || p.name.toLowerCase().includes(q)) && (!RF.cat || catOf(p) === RF.cat) && (!RF.col || colorName(p.color) === RF.col) && (!RF.clim || p.clim === RF.clim) && (!RF.occ || p.occasions?.includes(RF.occ)) && (!RF.fav || p.favorite));
-  $('rcount').textContent = D.pieces.length ? `${D.pieces.length} peças${ps.length !== D.pieces.length ? ` · ${ps.length} no filtro` : ''}` : '';
+  const ps = D.pieces.filter(p => (!q || p.name.toLowerCase().includes(q)) && (!RF.cat || catOf(p) === RF.cat) && (!RF.col || colorName(p.color) === RF.col) && (!RF.clim || p.clim === RF.clim) && (!RF.occ || p.occasions?.includes(RF.occ)) && (!RF.fav || p.favorite) && (!RF.never || !u.get(p.id)) && (!RF.nophoto || !hasPhoto(p)));
+  $('rcount').textContent = D.pieces.length ? `${pl(D.pieces.length, 'peça', 'peças')}${ps.length !== D.pieces.length ? ` · ${fmt(ps.length)} no filtro` : ''}` : '';
+  const never = D.pieces.filter(p => !u.get(p.id)).length, nophoto = D.pieces.filter(p => !hasPhoto(p)).length;
+  $('fnever').innerHTML = `Nunca usadas${D.pieces.length ? ` <small>${fmt(never)}</small>` : ''}`; $('fnophoto').innerHTML = `Sem foto${D.pieces.length ? ` <small>${fmt(nophoto)}</small>` : ''}`;
+  $('fnever').setAttribute('aria-pressed', RF.never); $('fnophoto').setAttribute('aria-pressed', RF.nophoto);
+  $('guide').hidden = !guideOn(); if (guideOn()) $('guide').innerHTML = guideHtml(false);
   const card = p => { const n = u.get(p.id) || 0; return `<div class="card"><button class="fav" data-a="pfav" data-id="${p.id}" aria-pressed="${p.favorite}" aria-label="${p.favorite ? 'Tirar dos favoritos' : 'Favoritar'} ${esc(p.name)}">★</button>` +
     `<button class="th" data-a="wear" data-id="${p.id}" aria-label="Vestir ${esc(p.name)}">${pic(p)}</button>` +
     `<div class="meta"><b>${esc(p.name)}</b><span>${dot(p.color)}${esc(colorName(p.color) || '—')} · ${esc(catOf(p))}${n ? ` · ${n}×` : ''}</span>${p.fate ? `<span class="fate">Separada para ${p.fate}</span>` : ''}</div>` +
@@ -249,15 +268,27 @@ function renderRoupas() {
     Object.keys(GROUP).map(k => { const l = ps.filter(p => groupOf(p) === k); return l.length ? `<p class="sec">${GROUP[k]} · ${l.length}</p><div class="grid">${l.map(card).join('')}</div>` : '' }).join('');
 }
 
+const sameItems = (a, b) => ['cima', 'baixo', 'pes', 'acess'].every(k => (a?.[k] ?? null) === (b?.[k] ?? null));
+// quantas vezes e quando cada look foi usado (pelo look_id ou pelas mesmas peças)
+function lookUses() {
+  const m = new Map();
+  for (const l of D.looks) {
+    const ws = D.wears.filter(w => w.look_id === l.id || (!w.look_id && sameItems(w.items, l.items)));
+    m.set(l.id, { n: ws.length, last: ws.reduce((a, w) => w.day > a ? w.day : a, '') });
+  }
+  return m;
+}
+const LSORT = { fav: (a, b, u) => b.favorite - a.favorite || (b.created_at || '').localeCompare(a.created_at || ''), novo: (a, b) => (b.created_at || '').localeCompare(a.created_at || ''), usado: (a, b, u) => u.get(b.id).n - u.get(a.id).n, parado: (a, b, u) => (u.get(a.id).last || '').localeCompare(u.get(b.id).last || '') };
 function renderLooks() {
-  const lu = new Map(); for (const w of D.wears) if (w.look_id) lu.set(w.look_id, (lu.get(w.look_id) || 0) + 1);
+  const lu = lookUses();
   $('locc').innerHTML = ['', ...OCC].map(o => `<button data-a="locc" data-o="${o}" aria-pressed="${LF.occ === o}">${o || 'Todos'}</button>`).join('');
-  $('lfav').setAttribute('aria-pressed', LF.fav);
-  const ls2 = D.looks.filter(l => (!LF.occ || l.occasion === LF.occ) && (!LF.fav || l.favorite)).sort((a, b) => b.favorite - a.favorite);
-  $('lcount').textContent = D.looks.length ? `${D.looks.length} looks` : '';
+  $('lfav').setAttribute('aria-pressed', LF.fav); $('lsort').value = LF.sort;
+  const ls2 = D.looks.filter(l => (!LF.occ || l.occasion === LF.occ) && (!LF.fav || l.favorite)).sort((a, b) => LSORT[LF.sort](a, b, lu));
+  $('lcount').textContent = D.looks.length ? pl(D.looks.length, 'look', 'looks') : '';
+  const used = l => { const u = lu.get(l.id); return u.n ? `Usado ${u.n === 1 ? '1 vez' : `${u.n} vezes`} · última ${ago(u.last)}` : 'Ainda não usado' };
   $('lgrid').innerHTML = !D.looks.length ? '<p class="empty">Nenhum look salvo. Monte um e toque em “Salvar look”.</p>' : !ls2.length ? '<p class="empty">Nenhum look com esse filtro.</p>' :
     ls2.map(l => `<div class="lk"><button class="fav" data-a="lfav" data-id="${l.id}" aria-pressed="${l.favorite}" aria-label="${l.favorite ? 'Tirar dos favoritos' : 'Favoritar'} ${esc(l.name)}">★</button>${miniOf(l.items)}` +
-      `<div class="info"><h3>${esc(l.name)}</h3><p><span>${esc(l.occasion)}</span><span>${lu.get(l.id) ? `usado ${lu.get(l.id)}×` : 'ainda não usado'}</span></p>` +
+      `<div class="info"><h3>${esc(l.name)}</h3><p><span>${esc(l.occasion)}</span>${l.created_at ? `<span>Criado em ${shortDate(l.created_at)}</span>` : ''}</p><p class="used-when${lu.get(l.id).n ? '' : ' never'}">${used(l)}</p>` +
       `<div class="acts"><button class="solid" data-a="load" data-id="${l.id}">Vestir</button><button data-a="editlook" data-id="${l.id}">Editar</button><button data-a="sharelook" data-id="${l.id}">Compartilhar</button><button data-a="dellook" data-id="${l.id}" class="danger">Apagar</button></div></div></div>`).join('');
 }
 
@@ -368,7 +399,7 @@ function renderStats() {
   const rc = remindCfg();
   const byOcc = {}; for (const l of D.looks) byOcc[l.occasion] = (byOcc[l.occasion] || 0) + 1;
   renderAvatar();
-  $('kpis').innerHTML = `<div class="kpis"><div class="kpi"><b>${P.length}</b><span>peças</span></div><div class="kpi"><b>${fmt(combos)}</b><span>combinações possíveis</span></div><div class="kpi"><b>${D.looks.length}</b><span>looks salvos</span></div><div class="kpi"><b>${days}</b><span>dias com look registrado</span></div></div>`;
+  $('kpis').innerHTML = `<div class="kpis"><div class="kpi"><b>${P.length}</b><span>${P.length === 1 ? 'peça' : 'peças'}</span></div><div class="kpi"><b>${fmt(combos2)}</b><span>${combos2 === 1 ? 'combinação possível' : 'combinações possíveis'}</span></div><div class="kpi"><b>${D.looks.length}</b><span>${D.looks.length === 1 ? 'look salvo' : 'looks salvos'}</span></div><div class="kpi"><b>${days}</b><span>${days === 1 ? 'dia com look registrado' : 'dias com look registrado'}</span></div></div>`;
   $('stats').innerHTML = !P.length ? '<p class="empty">Adicione peças para ver os números do seu guarda-roupa.</p>' :
     `<div class="panels"><div class="panel"><h3>Cores predominantes</h3>${bars(Object.entries(byColor).sort((a, b) => b[1] - a[1]).map(([k, v]) => [k, v, colorHex(k)]), true)}</div>` +
     `<div class="panel"><h3>Por categoria</h3>${bars(Object.entries(byCat).sort((a, b) => b[1] - a[1]))}</div>` +
@@ -402,6 +433,8 @@ let pickDay = null;
 const A = {
   step(b) { step(b.dataset.r, +b.dataset.d) },
   addp(b) { openP(null, b.dataset.r) },
+  guide() { go('roupas'); $('guide').scrollIntoView({ block: 'start' }) },
+  guideoff() { ls.set('of-guide-off', true); renderView(); toast('Guia escondido. Ele não volta a aparecer neste aparelho.') },
   clearf() { setFilter('clim', 'Qualquer'); setFilter('occ', '') },
   lock(b) { const r = b.dataset.r; locks[r] = !locks[r]; renderMontar(); bump($('stage').querySelector(`.lock[data-r="${r}"]`)); toast(locks[r] ? 'Peça travada: o sorteio não troca ela' : 'Peça destravada') },
   acc(b) { const s = b.dataset.r, l = [null, ...list(s).filter(p => eligible(p) || p.id === cur[s])], i = l.findIndex(p => (p?.id ?? null) === (cur[s] ?? null)); setCur({ ...cur, [s]: l[(i + 1) % l.length]?.id ?? null }) },
@@ -415,7 +448,7 @@ const A = {
   editlook(b) { A.load(b); editing = D.looks.find(x => x.id === b.dataset.id); renderMontar(); toast('Troque as peças e toque em “Atualizar look”') },
   async updlook() { if (!editing) return; const r = await save('looks', { items: currentItems() }, editing.id); if (r) { toast('Look atualizado: ' + r.name); editing = null; renderMontar() } },
   endedit() { editing = null; renderMontar() },
-  sharelook(b) { shareImage(D.looks.find(x => x.id === b.dataset.id).items, b) },
+  sharelook(b) { const l = D.looks.find(x => x.id === b.dataset.id); shareImage(l.items, b, l) },
   async dellook(b) { if (sure(b)) await del('looks', b.dataset.id) },
   plancur(b) { setPlan(b.dataset.day, currentItems()) },
   planpick(b) {
@@ -458,7 +491,11 @@ $('fcol').innerHTML += opts(COLORS.map(c => c[0])); $('frocc').innerHTML += opts
 $('q').oninput = e => { RF.q = e.target.value; renderRoupas() };
 for (const [id, k] of [['fcat', 'cat'], ['fcol', 'col'], ['frclim', 'clim'], ['frocc', 'occ']]) $(id).onchange = e => { RF[k] = e.target.value; renderRoupas() };
 $('ffav').onclick = () => { RF.fav = !RF.fav; $('ffav').setAttribute('aria-pressed', RF.fav); renderRoupas() };
+$('fnever').onclick = () => { RF.never = !RF.never; renderRoupas() };
+$('fnophoto').onclick = () => { RF.nophoto = !RF.nophoto; renderRoupas() };
+$('addmany').onclick = () => { openP(); $('photo').click() };
 $('lfav').onclick = () => { LF.fav = !LF.fav; renderLooks() };
+$('lsort').onchange = e => { LF.sort = e.target.value; renderLooks() };
 
 // salvar look, usei hoje, compartilhar
 $('savebtn').onclick = () => { $('lookname').value = editing?.name || ''; $('lookocc').value = F.occ || editing?.occasion || 'Casual'; $('lookfav').checked = !!editing?.favorite; $('sd').showModal(); $('lookname').focus() };
@@ -480,7 +517,62 @@ async function registerWear(items, day = iso()) {
 $('wore').onclick = () => registerWear(currentItems());
 $('share').onclick = () => shareImage(currentItems(), $('share'));
 const loadImg = s => new Promise((ok, no) => { const i = new Image; i.onload = () => ok(i); i.onerror = no; i.src = s });
-async function shareImage(items, btn) {
+// logo da marca (public/brand/outfit-logo.svg); se o arquivo não existir, escreve o nome em Instrument Serif
+let logoP = null;
+const brandLogo = () => logoP ||= fetch('/brand/outfit-logo.svg')
+  .then(r => r.ok && /svg/.test(r.headers.get('content-type') || '') ? r.text() : null)
+  .then(t => t ? loadImg('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(t)) : null).catch(() => null);
+function fitText(x, text, size, max, weight = '400', fam = '"Instrument Serif", Georgia, serif', min = 56) {
+  for (; size > min; size -= 4) { x.font = `${weight} ${size}px ${fam}`; if (x.measureText(text).width <= max) return text }
+  x.font = `${weight} ${min}px ${fam}`; let t = text; while (t.length > 1 && x.measureText(t + '…').width > max) t = t.slice(0, -1); return t === text ? t : t.trimEnd() + '…';
+}
+async function storyCanvas(items, look) {
+  await Promise.all(['400 96px "Instrument Serif"', 'italic 400 88px "Instrument Serif"', '400 32px Inter', '500 30px Inter'].map(f => document.fonts?.load(f).catch(() => { })));
+  const W = 1080, H = 1920, c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
+  const INK = '#f4f1ec', MUTE = '#aaa59d', GOLD = '#d8c3a0';
+  x.fillStyle = '#0a0a0a'; x.fillRect(0, 0, W, H);
+  let g = x.createRadialGradient(W / 2, -200, 0, W / 2, -200, 1300); g.addColorStop(0, '#d8c3a024'); g.addColorStop(1, '#d8c3a000'); x.fillStyle = g; x.fillRect(0, 0, W, H);
+  x.strokeStyle = '#d8c3a038'; x.lineWidth = 2; x.beginPath(); x.roundRect(40, 40, W - 80, H - 80, 48); x.stroke();
+  // marca
+  const logo = await brandLogo();
+  x.textAlign = 'center'; x.textBaseline = 'alphabetic';
+  if (logo) { const h = 92, w = h * 822.3 / 330; x.drawImage(logo, (W - w) / 2, 100, w, h) }
+  else { x.fillStyle = INK; x.font = 'italic 400 88px "Instrument Serif", Georgia, serif'; x.fillText('outfit', W / 2, 172) }
+  // título
+  const o = look2o(items), name = look?.name || 'Look do dia';
+  const date = new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'long' }).format(new Date());
+  x.fillStyle = INK; x.fillText(fitText(x, name, 104, 880), W / 2, 330);
+  x.fillStyle = MUTE; x.font = '400 32px Inter, system-ui, sans-serif'; x.fillText([look?.occasion || F.occ, date].filter(Boolean).join(' · '), W / 2, 386);
+  // peças, em escala pela altura disponível
+  const acc = o.acess && hasPhoto(o.acess) ? o.acess : null, rows = (isDress(o.cima) ? [['cima', 76], ['pes', 16]] : [['cima', 31], ['baixo', 45], ['pes', 16]]).filter(([r]) => hasPhoto(o[r]));
+  const top = 450, bottom = 1470, gap = 22, sum = rows.reduce((a, r) => a + r[1], 0), avail = bottom - top - gap * Math.max(rows.length - 1, 0);
+  const bx = acc ? 110 : 150, bw = acc ? 720 : 780;
+  let y = top, floorY = bottom;
+  for (const [r, wgt] of rows) {
+    const bh = avail * wgt / sum, im = await loadImg(o[r].img).catch(() => null);
+    if (im) { const k = Math.min(bw / im.naturalWidth, bh / im.naturalHeight), w = im.naturalWidth * k, h = im.naturalHeight * k;
+      if (r === 'pes') { floorY = y + (bh + h) / 2; drawFloor(x, W / 2 - (acc ? 60 : 0), floorY) }
+      x.save(); x.shadowColor = '#000a'; x.shadowBlur = 40; x.shadowOffsetY = 22; x.drawImage(im, bx + (bw - w) / 2, y + (bh - h) / 2, w, h); x.restore() }
+    y += bh + gap;
+  }
+  if (acc) { const im = await loadImg(acc.img).catch(() => null); if (im) { const k = Math.min(180 / im.naturalWidth, 220 / im.naturalHeight), w = im.naturalWidth * k, h = im.naturalHeight * k; x.save(); x.shadowColor = '#000a'; x.shadowBlur = 24; x.shadowOffsetY = 12; x.drawImage(im, 850 + (180 - w) / 2, 840 + (220 - h) / 2, w, h); x.restore() } }
+  // lista das peças com a cor de cada uma
+  const ps = ['cima', 'baixo', 'pes', 'acess'].map(r => o[r]).filter(Boolean).slice(0, 4);
+  x.textAlign = 'left'; x.font = '400 32px Inter, system-ui, sans-serif';
+  ps.forEach((p, i) => {
+    const t = fitText(x, p.name, 32, 760, '400', 'Inter, system-ui, sans-serif', 24), w = x.measureText(t).width + 40, lx = (W - w) / 2, ly = 1560 + i * 54;
+    x.beginPath(); x.arc(lx + 12, ly - 11, 12, 0, 7); x.fillStyle = HEX.test(p.color || '') ? p.color : '#555'; x.fill(); x.strokeStyle = '#ffffff40'; x.lineWidth = 2; x.stroke();
+    x.fillStyle = INK; x.fillText(t, lx + 40, ly);
+  });
+  x.textAlign = 'center'; x.fillStyle = GOLD; x.font = '500 30px Inter, system-ui, sans-serif'; x.fillText('Montado no Outfit · outfit-montador.vercel.app', W / 2, 1832);
+  return c;
+}
+function drawFloor(x, cx, cy) {
+  const g = x.createRadialGradient(cx, cy, 10, cx, cy, 340); g.addColorStop(0, '#ffffff66'); g.addColorStop(.45, '#ffffff22'); g.addColorStop(1, '#ffffff00');
+  x.save(); x.translate(0, cy); x.scale(1, .16); x.translate(0, -cy); x.fillStyle = g; x.fillRect(0, cy - 340, 1080, 680); x.restore();
+}
+let shared = null;
+async function shareImage(items, btn, look) {
   const label = btn.textContent; btn.disabled = true; btn.textContent = 'Gerando…';
   try {
     const W = 1080, H = 1920, c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'); x.fillStyle = '#0a0a0a'; x.fillRect(0, 0, W, H);
@@ -496,9 +588,12 @@ async function shareImage(items, btn) {
   } catch { toast('Não consegui gerar a imagem.') }
   btn.disabled = false; btn.textContent = label;
 }
+$('shgo').onclick = () => navigator.share({ files: [shared.file], title: shared.name }).then(() => $('shd').close()).catch(() => { });
+$('shdl').onclick = () => { const a = document.createElement('a'); a.href = shared.url; a.download = shared.file.name; a.click(); toast('Imagem baixada (1080×1920)') };
+$('shclose').onclick = () => $('shd').close();
 
 // ---------- cadastro de peças com recorte e cor ----------
-let ed = null, files = [], bmp = null, blob = null, url = '', mode = 'ia', busy = '', gen = 0, detected = null;
+let thumbs = [], ed = null, files = [], bmp = null, blob = null, url = '', mode = 'ia', busy = '', gen = 0, detected = null;
 $('pcat').innerHTML = Object.keys(CATS).map(k => `<optgroup label="${GROUP[k]}">${opts(CATS[k])}</optgroup>`).join('');
 $('pcol').innerHTML = '<option value="">Automática</option>' + opts(COLORS.map(c => c[0]));
 $('ppat').innerHTML = opts(PATTERNS);
@@ -507,10 +602,11 @@ $('pocc').onclick = e => { const b = e.target.closest('[data-o]'); if (b) b.setA
 const swatch = () => { const h = $('pcol').value ? colorHex($('pcol').value) : detected || ed?.color; $('pswatch').style.background = HEX.test(h || '') ? h : 'transparent'; $('pcol').options[0].textContent = 'Automática' + (detected || ed?.color ? ` (${colorName(detected || ed?.color)})` : '') };
 $('pcol').onchange = swatch;
 const preview = () => {
-  $('prev').innerHTML = (blob ? `<img src="${url}" alt="Prévia da peça recortada">` : ed ? pic(ed) : '<p class="mute">Tire uma foto da peça em qualquer lugar.<br>A IA tira o fundo e acha a cor.</p>') + (busy ? `<div class="busy"><div class="spin">${hanger}</div>${esc(busy)}</div>` : '');
+  $('prev').innerHTML = (blob ? `<img src="${url}" alt="Prévia da peça recortada">` : ed ? pic(ed) : '<p class="mute">Tire uma foto da peça em qualquer lugar.<br>A IA tira o fundo e acha a cor.<br><small>No computador, dá para arrastar várias fotos para cá.</small></p>') + (busy ? `<div class="busy"><div class="spin"></div>${esc(busy)}</div>` : '');
   $('bgrow').hidden = !bmp; $('tolrow').hidden = mode !== 'liso';
   document.querySelectorAll('#cutmode [data-m]').forEach(b => b.setAttribute('aria-pressed', b.dataset.m === mode));
-  $('many').hidden = files.length < 2; $('many').textContent = `${files.length} fotos: cada uma vira uma peça com a mesma categoria e o recorte escolhido. A cor é detectada em cada uma.`;
+  $('many').hidden = files.length < 2;
+  if (files.length > 1) $('many').innerHTML = `<span class="thumbs">${thumbs.map((u, i) => `<img src="${u}" alt="Foto ${i + 1}">`).join('')}</span><span>${files.length} fotos: cada uma vira uma peça com a mesma categoria e o recorte escolhido. A cor é detectada em cada uma. Os nomes ficam “${esc(($('pname').value.trim() || $('pcat').value))} 1”, “… 2” e assim por diante.</span>`;
   $('psave').disabled = !!busy;
 };
 const status = t => { busy = t; preview() };
@@ -529,12 +625,19 @@ async function refresh() {
   catch (e) { if (g === gen) { blob = null; toast('Recorte: ' + msg(e)) } }
   if (g === gen) { status(''); swatch() }
 }
-async function pick(e) {
-  files = [...e.target.files]; if (!files.length) return;
+async function useFiles(list, input) {
+  files = [...list].filter(f => /^image\//.test(f.type)); if (!files.length) return;
+  thumbs.forEach(u => URL.revokeObjectURL(u)); thumbs = files.length > 1 ? files.slice(0, 12).map(f => URL.createObjectURL(f)) : [];
   try { bmp = await createImageBitmap(files[0]); await refresh() }
-  catch { files = []; bmp = null; e.target.value = ''; toast('Não consegui abrir essa imagem. Tente JPG, PNG ou WEBP.') }
+  catch { files = []; bmp = null; if (input) input.value = ''; toast('Não consegui abrir essa imagem. Tente JPG, PNG ou WEBP.') }
 }
+const pick = e => useFiles(e.target.files, e.target);
 $('photo').onchange = pick; $('cam').onchange = pick;
+// arrastar fotos do computador para o diálogo
+$('dlg').addEventListener('dragover', e => { if (e.dataTransfer?.types?.includes('Files')) { e.preventDefault(); $('prev').classList.add('drop') } });
+$('dlg').addEventListener('dragleave', e => { if (!$('dlg').contains(e.relatedTarget)) $('prev').classList.remove('drop') });
+$('dlg').addEventListener('drop', e => { e.preventDefault(); $('prev').classList.remove('drop'); useFiles(ed ? [...e.dataTransfer.files].slice(0, 1) : e.dataTransfer.files) });
+$('pname').addEventListener('input', () => files.length > 1 && preview()); $('pcat').addEventListener('change', () => files.length > 1 && preview());
 document.querySelectorAll('#cutmode [data-m]').forEach(b => b.onclick = () => { mode = b.dataset.m; refresh() });
 $('tol').onchange = refresh;
 const dataUrl = bl => new Promise((r, j) => { const f = new FileReader; f.onload = () => r(f.result); f.onerror = j; f.readAsDataURL(bl) });
@@ -684,8 +787,10 @@ const avatarSvg = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" c
 function renderAvatar() {
   const src = ls.get(avKey(), null);
   $('avatar').innerHTML = typeof src === 'string' && IMG.test(src) ? `<img src="${src}" alt="Sua foto de perfil">` : avatarSvg;
+  const name = me?.name || me?.email?.split('@')[0] || 'Você';
+  $('pname2').textContent = name; $('pmail').textContent = me?.email || ''; $('pmail').hidden = !me?.email;
 }
-$('avfile').onchange = async e => {
+const onAvatar = async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
   try {
     const b = await createImageBitmap(f), n = 320, k = Math.min(b.width, b.height), c = document.createElement('canvas'); c.width = c.height = n;
@@ -693,6 +798,7 @@ $('avfile').onchange = async e => {
     ls.set(avKey(), c.toDataURL('image/jpeg', .85)); renderAvatar(); toast('Foto de perfil atualizada');
   } catch { toast('Não consegui abrir essa imagem. Tente JPG, PNG ou WEBP.') }
 };
+$('avfile').onchange = onAvatar; document.querySelector('[data-av]').onchange = onAvatar;
 
 // ---------- abertura ----------
 // A animação completa roda uma vez por sessão; nas outras vezes a tela de abertura só cobre o carregamento.

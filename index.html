@@ -63,6 +63,7 @@
   <div class="seg" id="fclim" role="group" aria-label="Clima"><button data-c="Qualquer" aria-pressed="true">Qualquer clima</button><button data-c="Calor" aria-pressed="false">Calor</button><button data-c="Frio" aria-pressed="false">Frio</button></div>
   <select id="focc" aria-label="Ocasião"><option value="">Qualquer ocasião</option></select>
  </div>
+ <div id="guide-m" class="banner guide-m" hidden></div>
  <div id="editing" class="banner" hidden></div>
  <div id="today" class="banner today" hidden></div>
  <div id="stage" role="group" aria-label="Look atual"><div class="floor"></div></div>
@@ -76,6 +77,7 @@
 
 <section id="v-roupas" class="view" hidden>
  <div class="head"><h2>Guarda-roupa</h2><p id="rcount" class="mute"></p></div>
+ <section id="guide" class="guide" aria-label="Guia para começar" hidden></section>
  <div class="bar wrap">
   <input id="q" type="search" placeholder="Buscar pelo nome" aria-label="Buscar peça">
   <select id="fcat" aria-label="Categoria"><option value="">Todas as categorias</option></select>
@@ -83,13 +85,17 @@
   <select id="frclim" aria-label="Clima"><option value="">Todo clima</option><option>Calor</option><option>Frio</option><option>Qualquer</option></select>
   <select id="frocc" aria-label="Ocasião"><option value="">Toda ocasião</option></select>
   <button id="ffav" aria-pressed="false">★ Favoritas</button>
+  <button id="fnever" aria-pressed="false">Nunca usadas</button>
+  <button id="fnophoto" aria-pressed="false">Sem foto</button>
+  <button id="addmany" class="quiet">+ Várias fotos de uma vez</button>
  </div>
  <div id="rgrid"></div>
 </section>
 
 <section id="v-looks" class="view" hidden>
  <div class="head"><h2>Looks</h2><p id="lcount" class="mute"></p></div>
- <div class="bar wrap"><div class="seg" id="locc" role="group" aria-label="Ocasião"></div><button id="lfav" aria-pressed="false">★ Favoritos</button></div>
+ <div class="bar wrap"><div class="seg" id="locc" role="group" aria-label="Ocasião"></div><button id="lfav" aria-pressed="false">★ Favoritos</button>
+  <select id="lsort" aria-label="Ordenar looks"><option value="fav">Favoritos primeiro</option><option value="novo">Mais recentes</option><option value="usado">Mais usados</option><option value="parado">Há mais tempo sem usar</option></select></div>
  <div id="lgrid" class="gallery"></div>
 </section>
 
@@ -105,10 +111,11 @@
 </section>
 
 <section id="v-perfil" class="view" hidden>
- <div class="phead">
-  <div class="pmain"><div class="head"><h2>Números</h2></div><div id="kpis"></div></div>
+ <div class="me">
   <label class="avatar" title="Trocar foto de perfil"><span id="avatar"></span><input id="avfile" type="file" accept="image/*" aria-label="Trocar foto de perfil"></label>
+  <div class="who"><b id="pname2"></b><span id="pmail" class="mute" hidden></span><label class="link">Trocar foto<input type="file" accept="image/*" data-av aria-label="Trocar foto de perfil"></label></div>
  </div>
+ <div class="head"><h2>Números</h2></div><div id="kpis"></div>
  <div id="stats"></div>
  <button id="logout2" class="exit" aria-label="Sair da conta" title="Sair"><svg viewBox="0 0 24 24"><path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9"/></svg></button>
 </section>
@@ -118,7 +125,7 @@
 <dialog id="dlg" aria-labelledby="dt"><form id="pf"><h2 id="dt">Nova peça</h2>
 <div id="prev"></div>
 <div class="two"><label class="filebtn">Tirar foto<input id="cam" type="file" accept="image/*" capture="environment"></label>
-<label class="filebtn">Da galeria<input id="photo" type="file" accept="image/*" multiple></label></div>
+<label class="filebtn">Galeria · uma ou várias<input id="photo" type="file" accept="image/*" multiple></label></div>
 <div id="bgrow" hidden><div class="seg" id="cutmode" role="group" aria-label="Recorte">
  <button type="button" data-m="ia" aria-pressed="true">Recorte com IA (alta precisão)</button><button type="button" data-m="liso" aria-pressed="false">Fundo liso</button><button type="button" data-m="nada" aria-pressed="false">Sem recorte</button></div>
 <label id="tolrow" style="margin-top:10px">Borda (mais justa ← → mais solta)<input id="tol" type="range" min="0" max="100" value="50"></label></div>
@@ -138,6 +145,10 @@
 <div class="acts"><button class="solid" id="lsave">Salvar</button><button type="button" id="scancel">Cancelar</button></div></form></dialog>
 
 <dialog id="pickd" aria-labelledby="pt"><div class="stack"><h2 id="pt">Escolher look</h2><div id="picklist" class="picklist"></div><button id="pickclose">Fechar</button></div></dialog>
+<dialog id="shd" class="share" aria-labelledby="sht"><div class="stack"><h2 id="sht">Compartilhar look</h2>
+<img id="shimg" alt="">
+<p class="mute">Imagem 1080×1920, pronta para stories.</p>
+<div class="acts"><button class="solid" id="shgo">Compartilhar</button><button id="shdl">Baixar imagem</button><button id="shclose" class="quiet">Fechar</button></div></div></dialog>
 <div id="toast" role="status" hidden></div>
 <script type="module" src="/src/main.js"></script>
 </body></html>

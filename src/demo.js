@@ -12,8 +12,10 @@ const P = [
 ];
 const KIND = { Camiseta: 'cima', 'Calça': 'baixo', Bermuda: 'baixo', 'Tênis': 'pes', 'Relógio': 'acess' };
 const toData = async u => { const b = await (await fetch(u)).blob(); return new Promise(r => { const f = new FileReader; f.onload = () => r(f.result); f.readAsDataURL(b) }) };
+// ?demo=pouco começa com poucas peças, para ver o guia de quem acabou de entrar
 export async function seed(api) {
-  const ids = {};
+  const ids = {}, few = new URLSearchParams(location.search).get('demo') === 'pouco';
+  if (few) { for (const i of [6, 3, 0]) { const [f, name, category] = P[i]; await api.insert('pieces', { name, category, kind: KIND[category], img: await toData(`/demo/${f}.png`) }) } return }
   for (const [f, name, category, occasions, favorite, clim] of P.slice().reverse())
     ids[f] = (await api.insert('pieces', { name, category, kind: KIND[category], occasions, favorite, clim: clim || 'Qualquer', img: await toData(`/demo/${f}.png`) })).id;
   const items = { cima: ids['camiseta-preta-basica'], baixo: ids['calca-jeans-preta-larga'], pes: ids['tenis-branco'] };
