@@ -125,6 +125,21 @@ main{padding:0 max(3vw,16px) 28px}
 .used{display:grid;grid-template-columns:44px 1fr auto;gap:10px;align-items:center;margin:6px 0;font-size:13px}
 .used img{width:44px;height:44px;object-fit:contain}
 
+/* perfil */
+.phead{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px 40px;align-items:center;margin-bottom:16px}
+.phead .kpis{margin-bottom:0;grid-template-columns:repeat(4,minmax(0,1fr))}
+.avatar{position:relative;display:block;width:168px;height:168px;border-radius:50%;overflow:hidden;background:#000;border:1px solid var(--line);cursor:pointer;margin-top:12px}
+.avatar:hover{border-color:#55524d}.avatar:focus-within{outline:2px solid var(--hot);outline-offset:3px}
+.avatar span{position:absolute;inset:0;display:grid;place-items:center}
+.avatar svg{width:72%;height:72%;fill:var(--ink);margin-top:14%}
+.avatar img{width:100%;height:100%;object-fit:cover}
+.avatar input{position:absolute;inset:0;opacity:0;cursor:pointer;min-height:0}
+.avatar::after{content:'Trocar foto';position:absolute;left:0;right:0;bottom:0;padding:8px 0 12px;text-align:center;font-size:12px;background:#000a;opacity:0;transition:opacity .2s}
+.avatar:hover::after,.avatar:focus-within::after{opacity:1}
+.exit{position:fixed;right:max(3vw,16px);bottom:calc(20px + var(--nav));z-index:5;width:52px;height:52px;min-height:52px;padding:0;border:0;border-radius:14px;display:grid;place-items:center;color:var(--mute);background:#0a0a0acc}
+.exit:hover{color:var(--ink);background:#1b1a19}
+.exit svg{width:30px;height:30px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+
 /* diálogos */
 dialog{border:1px solid var(--line);border-radius:22px;background:var(--panel);color:var(--ink);padding:22px;width:min(520px,94vw);max-height:92vh}
 dialog::backdrop{background:#000c;backdrop-filter:blur(4px)}
@@ -169,6 +184,7 @@ input[type=range]{padding:0;border:0;accent-color:#fff}
  .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.card .th{height:170px}
  .gallery{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.lk .mini{height:220px}
  h2{font-size:30px}
+ .phead{grid-template-columns:1fr;justify-items:start}.avatar{order:-1;width:104px;height:104px;margin:16px 0 0}.phead .pmain{width:100%}.phead .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.phead .head{margin-top:4px}.exit{display:none}
  dialog{width:100vw;max-width:100vw;margin:auto 0 0;border-radius:22px 22px 0 0;max-height:94dvh;padding:18px 16px calc(18px + env(safe-area-inset-bottom))}
  dialog[open]{animation:up .28s cubic-bezier(.2,.8,.2,1)}
 }

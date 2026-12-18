@@ -158,7 +158,7 @@ function setFilter(k, v) {
 }
 
 // ---------- telas ----------
-const VIEWS = ['montar', 'roupas', 'looks', 'semana', 'stats'];
+const VIEWS = ['montar', 'roupas', 'looks', 'semana', 'perfil'];
 function go(v) { if (location.hash.slice(1) !== v) history.replaceState(null, '', '#' + v); show(v) }
 function show(v) {
   view = VIEWS.includes(v) ? v : 'montar';
@@ -167,7 +167,7 @@ function show(v) {
   renderView(); scrollTo({ top: 0 });
 }
 addEventListener('hashchange', () => show(location.hash.slice(1)));
-function renderView() { renderMontar(); ({ roupas: renderRoupas, looks: renderLooks, semana: renderSemana, stats: renderStats })[view]?.() }
+function renderView() { renderMontar(); ({ roupas: renderRoupas, looks: renderLooks, semana: renderSemana, perfil: renderStats })[view]?.() }
 
 const miniOf = items => { const o = look2o(items); return `<div class="mini">${ROWS.map(([r]) => o[r] ? `<div>${pic(o[r])}</div>` : '<div></div>').join('')}${o.acess ? `<div class="ma">${pic(o.acess)}</div>` : ''}</div>` };
 
@@ -217,8 +217,9 @@ function renderStats() {
   const byCat = {}; for (const p of P) byCat[catOf(p)] = (byCat[catOf(p)] || 0) + 1;
   const top = P.filter(p => u.get(p.id)).sort((a, b) => u.get(b.id) - u.get(a.id)).slice(0, 6), never = P.filter(p => !u.get(p.id));
   const byOcc = {}; for (const l of D.looks) byOcc[l.occasion] = (byOcc[l.occasion] || 0) + 1;
+  renderAvatar();
+  $('kpis').innerHTML = `<div class="kpis"><div class="kpi"><b>${P.length}</b><span>peças</span></div><div class="kpi"><b>${fmt(combos)}</b><span>combinações possíveis</span></div><div class="kpi"><b>${D.looks.length}</b><span>looks salvos</span></div><div class="kpi"><b>${days}</b><span>dias com look registrado</span></div></div>`;
   $('stats').innerHTML = !P.length ? '<p class="empty">Adicione peças para ver os números do seu guarda-roupa.</p>' :
-    `<div class="kpis"><div class="kpi"><b>${P.length}</b><span>peças</span></div><div class="kpi"><b>${fmt(combos)}</b><span>combinações possíveis</span></div><div class="kpi"><b>${D.looks.length}</b><span>looks salvos</span></div><div class="kpi"><b>${days}</b><span>dias com look registrado</span></div></div>` +
     `<div class="panels"><div class="panel"><h3>Cores predominantes</h3>${bars(Object.entries(byColor).sort((a, b) => b[1] - a[1]).map(([k, v]) => [k, v, colorHex(k)]), true)}</div>` +
     `<div class="panel"><h3>Por categoria</h3>${bars(Object.entries(byCat).sort((a, b) => b[1] - a[1]))}</div>` +
     `<div class="panel"><h3>Mais usadas</h3>${top.length ? top.map(p => `<div class="used">${pic(p)}<span>${esc(p.name)}</span><em class="mute">${u.get(p.id)}×</em></div>`).join('') : '<p class="mute">Toque em “Usei hoje” no montador para registrar o que você vestiu.</p>'}</div>` +
@@ -405,7 +406,7 @@ async function fillColors() {
     const color = await dominant(p.img).catch(() => null); if (!color) continue;
     try { const r = await api.update('pieces', p.id, { color }); Object.assign(p, r) } catch { break }
   }
-  if (view === 'roupas' || view === 'stats') renderView();
+  if (view === 'roupas' || view === 'perfil') renderView();
 }
 
 // ---------- login ----------
@@ -437,15 +438,39 @@ $('af').onsubmit = async e => {
   }
   b.disabled = false;
 };
-$('logout').onclick = async () => {
+const logout = async () => {
   if (!DEMO) try { await client.auth.signOut() } catch { }
-  for (const k in D) D[k] = []; cur = {}; hist = []; fut = []; locks = {}; editing = null; ls.set('of-sel', {}); $('auth').hidden = false; renderView();
+  for (const k in D) D[k] = []; cur = {}; hist = []; fut = []; locks = {}; editing = null; ls.set('of-sel', {}); me = null; $('auth').hidden = false; renderView();
 };
-async function enter() { $('auth').hidden = true; await loadAll() }
+$('logout').onclick = logout; $('logout2').onclick = logout;
+async function enter() {
+  $('auth').hidden = true;
+  if (DEMO) me = { id: 'demo', name: 'Demonstração' };
+  else try { const { data } = await client.auth.getSession(); me = data?.user || null } catch { me = null }
+  await loadAll();
+}
+
+// ---------- foto de perfil ----------
+// Guardada só neste aparelho (localStorage), por conta. Ainda não vai para o banco.
+let me = null;
+const avKey = () => 'of-avatar:' + (me?.id || 'anon');
+const avatarSvg = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9" r="4.2"/><path d="M3.8 21.5c0-4.6 3.7-7.6 8.2-7.6s8.2 3 8.2 7.6z"/></svg>';
+function renderAvatar() {
+  const src = ls.get(avKey(), null);
+  $('avatar').innerHTML = typeof src === 'string' && IMG.test(src) ? `<img src="${src}" alt="Sua foto de perfil">` : avatarSvg;
+}
+$('avfile').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try {
+    const b = await createImageBitmap(f), n = 320, k = Math.min(b.width, b.height), c = document.createElement('canvas'); c.width = c.height = n;
+    c.getContext('2d').drawImage(b, (b.width - k) / 2, (b.height - k) / 2, k, k, 0, 0, n, n);
+    ls.set(avKey(), c.toDataURL('image/jpeg', .85)); renderAvatar(); toast('Foto de perfil atualizada');
+  } catch { toast('Não consegui abrir essa imagem. Tente JPG, PNG ou WEBP.') }
+};
 
 show(location.hash.slice(1)); authMode();
 (async () => {
-  if (DEMO) { $('auth').hidden = true; await (await import('./demo.js')).seed(api); return loadAll() }
+  if (DEMO) { $('auth').hidden = true; me = { id: 'demo', name: 'Demonstração' }; await (await import('./demo.js')).seed(api); return loadAll() }
   try { const { data } = await client.auth.getSession(); if (data?.session) return enter() } catch { }
   $('auth').hidden = false; $('aemail').focus();
 })();
