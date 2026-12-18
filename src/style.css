@@ -21,7 +21,7 @@ h2{font:400 34px/1.1 var(--serif);margin:0;letter-spacing:.01em}h3{font-size:15p
 /* estrutura */
 .app{min-height:100%;display:grid;grid-template-rows:auto 1fr;padding-bottom:var(--nav)}
 header.top{position:sticky;top:0;z-index:4;display:flex;align-items:center;gap:16px;padding:12px max(3vw,16px);background:#0a0a0ae6;backdrop-filter:blur(12px);border-bottom:1px solid #1a1a19}
-.brand{display:flex;align-items:baseline;gap:10px;flex:none}.brand #status{color:var(--mute);font-size:12px}
+.brand{display:flex;align-items:baseline;gap:10px;flex:none}
 nav{display:flex;gap:4px;margin:0 auto}
 nav button{border:0;display:flex;align-items:center;gap:8px;color:var(--mute);padding:0 14px}
 nav button svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linejoin:round;stroke-linecap:round}
@@ -176,7 +176,7 @@ input[type=range]{padding:0;border:0;accent-color:#fff}
  nav{position:fixed;left:0;right:0;bottom:0;margin:0;z-index:6;justify-content:space-around;background:#0c0c0bf2;backdrop-filter:blur(12px);border-top:1px solid #1d1c1b;padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
  nav button{flex-direction:column;gap:2px;font-size:10px;padding:4px 6px;min-height:52px;border-radius:12px;flex:1}
  nav button svg{width:22px;height:22px}
- .brand #status{display:none}.acts{margin-left:auto}
+ .acts{margin-left:auto}
  #stage{height:min(calc(100dvh - 300px - var(--nav)),700px);min-height:380px}
  .row{grid-template-columns:44px minmax(0,1fr) 44px}.ar{width:44px}.ar svg{width:22px}
  .acc{width:70px;right:-4px}.acc .slot{width:62px;height:62px;min-height:62px}

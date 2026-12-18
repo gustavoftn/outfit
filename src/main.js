@@ -393,11 +393,11 @@ $('pickclose').onclick = () => $('pickd').close();
 
 // ---------- carregar ----------
 async function loadAll() {
-  $('status').textContent = 'abrindo…'; ready = false; renderView();
+  ready = false; renderView();
   try {
     const r = await Promise.all(['pieces', 'looks', 'wears', 'plans'].map(t => api.list(t)));
-    [D.pieces, D.looks, D.wears, D.plans] = r; ready = true; $('status').textContent = DEMO ? 'demonstração' : 'salvo na sua conta';
-  } catch (e) { $('status').textContent = 'não consegui abrir seus dados'; toast('Erro ao abrir: ' + msg(e)) }
+    [D.pieces, D.looks, D.wears, D.plans] = r; ready = true;
+  } catch (e) { toast('Erro ao abrir: ' + msg(e)) }
   renderView(); fillColors();
 }
 // peças antigas sem cor: detecta e salva aos poucos
