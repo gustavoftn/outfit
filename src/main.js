@@ -2,6 +2,7 @@ import { createClient } from '@neon/neon-js';
 import { cut } from './cutout.js';
 import { COLORS, PATTERNS, colorName, colorHex, dominant, rate } from './color.js';
 import { getLoc, setLoc, locate, findCity, forecast, climOf, wx } from './weather.js';
+import { snap } from './offline.js';
 
 // ---------- dados ----------
 // Neon: login (Managed Better Auth) + Data API. Cada pessoa só vê as próprias linhas (RLS).
@@ -11,6 +12,24 @@ const client = DEMO ? null : createClient({
   auth: { url: 'https://ep-still-hall-b6th5dta.neonauth.c-2.sa-east-1.aws.neon.tech/neondb/auth' },
   dataApi: { url: 'https://ep-still-hall-b6th5dta.apirest.c-2.sa-east-1.aws.neon.tech/neondb/rest/v1' },
 });
+// Sem internet, a sessão não pode ser conferida no servidor. Se a última pessoa que entrou neste
+// aparelho ainda não saiu da conta, o app abre a cópia local (só leitura) em vez da tela de login.
+// Nenhum dado do servidor é liberado: o banco continua exigindo o token de verdade (RLS).
+if (client) {
+  const auth = client.auth, getSession = (...a) => auth.getSession(...a);
+  const offlineSession = async (...a) => {
+    const r = await getSession(...a).catch(error => ({ data: null, error }));
+    const u = r?.data?.user;
+    if (r?.data?.session && u) { ls.set('of-last-user', { id: u.id, name: u.name, email: u.email }); return r }
+    const last = ls.get('of-last-user', null), down = !navigator.onLine || (r?.error && !r.error.status);
+    return last?.id && down ? { data: { session: { offline: true }, user: last }, error: null } : r;
+  };
+  // client.auth é um Proxy do Better Auth: em vez de mudar ele, embrulha só o getSession
+  client.auth = new Proxy(auth, { get: (t, k) => k === 'getSession' ? offlineSession : t[k] });
+}
+// PWA: guarda o app para abrir offline (só no site publicado, não no `npm run dev`)
+if ('serviceWorker' in navigator && import.meta.env.PROD) addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => { }));
+let offline = false;
 const COLS = {
   pieces: 'id,name,kind,category,color,pattern,fate,clim,occasions,favorite,img,created_at',
   looks: 'id,name,items,occasion,favorite,created_at',
@@ -59,14 +78,21 @@ const loadItems = items => ({ ...EMPTY(), ...normItems(items) });
 // ---------- utilidades ----------
 const $ = i => document.getElementById(i), esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const HEX = /^#[0-9a-f]{6}$/, IMG = /^data:image\/(png|webp|jpeg);base64,[A-Za-z0-9+/=]+$/;
-const pic = p => `<img src="${IMG.test(p.img) ? p.img : ''}" alt="${esc(p.name)}" draggable="false">`;
+// texto alternativo: nome + categoria e cor quando o nome não diz
+const altOf = p => { const n = p.name || '', extra = [catOf(p), colorName(p.color)].filter(x => x && !n.toLowerCase().includes(x.toLowerCase())); return [n, extra.join(', ').toLowerCase()].filter(Boolean).join(', ') };
+const pic = p => `<img src="${IMG.test(p.img) ? p.img : ''}" alt="${esc(altOf(p))}" loading="lazy" decoding="async" draggable="false">`;
 const dot = h => HEX.test(h || '') ? `<i class="dot" style="background:${h}"></i>` : '';
 const ls = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d } catch { return d } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)) } catch { } } };
 const msg = e => e?.message || String(e || 'erro');
 const iso = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const addDays = (n, d = new Date()) => { const x = new Date(d); x.setDate(x.getDate() + n); return x };
 const fmt = n => new Intl.NumberFormat('pt-BR').format(n);
-let tm; const toast = t => { $('toast').textContent = t; $('toast').hidden = false; clearTimeout(tm); tm = setTimeout(() => $('toast').hidden = true, 3800) };
+let tm; const toast = t => {
+  const el = $('toast'); el.textContent = t; el.classList.remove('out'); el.hidden = false; el.style.animation = 'none'; el.offsetWidth; el.style.animation = '';
+  clearTimeout(tm); tm = setTimeout(() => { el.classList.add('out'); tm = setTimeout(() => el.hidden = true, 220) }, 3800);
+};
+// animações: repete uma classe de animação num elemento
+const bump = (el, c = 'pop') => { if (!el) return; el.classList.remove(c); el.offsetWidth; el.classList.add(c); el.addEventListener('animationend', () => el.classList.remove(c), { once: true }) };
 const sure = b => { if (b.dataset.ok) return true; b.dataset.ok = 1; const t = b.textContent; b.textContent = 'Apagar mesmo?'; setTimeout(() => { delete b.dataset.ok; b.textContent = t }, 3000); return false };
 const opts = (list, sel) => list.map(v => `<option${v === sel ? ' selected' : ''}>${esc(v)}</option>`).join('');
 const mulberry = a => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 };
@@ -136,11 +162,11 @@ function suggest(rng = Math.random, keep = {}, opt = {}) {
 function apply(res, label) {
   if (!res) return toast('Nenhuma peça combina com esses filtros.');
   const n = {}; for (const k of SLOTS) n[k] = res.o[k]?.id ?? null;
-  const d = {}; for (const [r] of ROWS) if (n[r] !== now()[r]?.id) d[r] = Math.random() < .5 ? 'in-l' : 'in-r';
+  const d = {}; for (const [r] of ROWS) if (n[r] !== now()[r]?.id) d[r] = 'in-s';
   setCur(n, d); toast(`${label} · combinação ${scoreLabel(res.h)}${res.why ? ' · ' + res.why : ''}`);
 }
 const kept = () => { const o = now(), k = {}; for (const r of SLOTS) if (locks[r]) k[r] = o[r]; return k };
-const shuffle = () => apply(suggest(Math.random, kept()), 'Sorteado');
+const shuffle = () => (bump($('shuffle'), 'go'), apply(suggest(Math.random, kept()), 'Sorteado'));
 function lookOfDay() {
   const plan = D.plans.find(p => p.day === iso());
   if (plan) { setCur(loadItems(plan.items), { cima: 'in-r', baixo: 'in-r', pes: 'in-r' }); return toast('Look do dia: o que você planejou para hoje') }
@@ -194,8 +220,17 @@ function show(v) {
   view = VIEWS.includes(v) ? v : 'montar';
   for (const x of VIEWS) $('v-' + x).hidden = x !== view;
   document.querySelectorAll('#nav [data-v]').forEach(b => b.dataset.v === view ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
-  renderView(); scrollTo({ top: 0 });
+  renderView(); scrollTo({ top: 0 }); movePill();
+  const sec = $('v-' + view); sec.classList.remove('enter'); sec.offsetWidth; sec.classList.add('enter');
+  sec.querySelectorAll('.card,.lk,.day,.kpi,.panel,.sec').forEach((e, i) => e.style.setProperty('--n', Math.min(i, 14)));
+  clearTimeout(show.t); show.t = setTimeout(() => sec.classList.remove('enter'), 1300);
 }
+function movePill() {
+  const b = document.querySelector('#nav [aria-current=page]'), p = $('navpill'); if (!b || !b.offsetWidth) return p.classList.remove('on');
+  p.style.transform = `translate(${b.offsetLeft}px,${b.offsetTop}px)`; p.style.width = b.offsetWidth + 'px'; p.style.height = b.offsetHeight + 'px';
+  requestAnimationFrame(() => p.classList.add('on'));
+}
+addEventListener('resize', movePill);
 addEventListener('hashchange', () => show(location.hash.slice(1)));
 function renderView() { renderMontar(); ({ roupas: renderRoupas, looks: renderLooks, semana: renderSemana, perfil: renderStats })[view]?.() }
 
@@ -346,12 +381,17 @@ function renderStats() {
 }
 
 // ---------- ações ----------
+// guarda a última cópia neste aparelho (para abrir sem internet), sem travar a tela
+let pt; const persist = () => { if (DEMO || offline || !me?.id) return; clearTimeout(pt); pt = setTimeout(() => snap.set(me.id, D), 800) };
+const offlineMsg = 'Sem internet: dá para ver tudo, mas mudanças só quando a conexão voltar.';
 async function save(t, row, id) {
-  try { const r = id ? await api.update(t, id, row) : await api.insert(t, row); D[t] = [r, ...D[t].filter(x => x.id !== r.id)]; renderView(); return r }
+  if (offline) { toast(offlineMsg); return null }
+  try { const r = id ? await api.update(t, id, row) : await api.insert(t, row); D[t] = [r, ...D[t].filter(x => x.id !== r.id)]; renderView(); persist(); return r }
   catch (e) { toast('Não foi possível salvar: ' + msg(e)); return null }
 }
 async function del(t, id) {
-  try { await api.remove(t, id); D[t] = D[t].filter(x => x.id !== id); renderView(); return true }
+  if (offline) { toast(offlineMsg); return false }
+  try { await api.remove(t, id); D[t] = D[t].filter(x => x.id !== id); renderView(); persist(); return true }
   catch (e) { toast('Não foi possível apagar: ' + msg(e)); return false }
 }
 async function setPlan(day, items, look_id = null) {
@@ -363,13 +403,13 @@ const A = {
   step(b) { step(b.dataset.r, +b.dataset.d) },
   addp(b) { openP(null, b.dataset.r) },
   clearf() { setFilter('clim', 'Qualquer'); setFilter('occ', '') },
-  lock(b) { const r = b.dataset.r; locks[r] = !locks[r]; renderMontar(); toast(locks[r] ? 'Peça travada: o sorteio não troca ela' : 'Peça destravada') },
+  lock(b) { const r = b.dataset.r; locks[r] = !locks[r]; renderMontar(); bump($('stage').querySelector(`.lock[data-r="${r}"]`)); toast(locks[r] ? 'Peça travada: o sorteio não troca ela' : 'Peça destravada') },
   acc(b) { const s = b.dataset.r, l = [null, ...list(s).filter(p => eligible(p) || p.id === cur[s])], i = l.findIndex(p => (p?.id ?? null) === (cur[s] ?? null)); setCur({ ...cur, [s]: l[(i + 1) % l.length]?.id ?? null }) },
   edit(b) { openP(find(b.dataset.id)) },
   wear(b) { const p = find(b.dataset.id), s = slotOf(p), n = { ...cur, [s]: p.id }; if (s === 'baixo' && isDress(now().cima)) n.cima = null; setCur(n, { [s]: 'in-r' }); go('montar'); toast(p.name + ' no look') },
   match(b) { matchWith(find(b.dataset.id)) },
-  async pfav(b) { const p = find(b.dataset.id); await save('pieces', { favorite: !p.favorite }, p.id) },
-  async lfav(b) { const l = D.looks.find(x => x.id === b.dataset.id); await save('looks', { favorite: !l.favorite }, l.id) },
+  async pfav(b) { const p = find(b.dataset.id); if (await save('pieces', { favorite: !p.favorite }, p.id)) bump(document.querySelector(`[data-a=pfav][data-id="${p.id}"]`)) },
+  async lfav(b) { const l = D.looks.find(x => x.id === b.dataset.id); if (await save('looks', { favorite: !l.favorite }, l.id)) bump(document.querySelector(`[data-a=lfav][data-id="${l.id}"]`)) },
   locc(b) { LF.occ = b.dataset.o; renderLooks() },
   load(b) { const l = D.looks.find(x => x.id === b.dataset.id); editing = null; setCur(loadItems(l.items), { cima: 'in-r', baixo: 'in-r', pes: 'in-r' }); go('montar') },
   editlook(b) { A.load(b); editing = D.looks.find(x => x.id === b.dataset.id); renderMontar(); toast('Troque as peças e toque em “Atualizar look”') },
@@ -426,7 +466,7 @@ $('lookocc').innerHTML = opts(OCC); $('scancel').onclick = () => $('sd').close()
 $('sf').onsubmit = async e => {
   e.preventDefault(); const b = $('lsave'); b.disabled = true;
   const r = await save('looks', { name: $('lookname').value.trim() || 'Look ' + (D.looks.length + 1), occasion: $('lookocc').value, favorite: $('lookfav').checked, items: currentItems() });
-  b.disabled = false; if (r) { $('sd').close(); editing = null; renderMontar(); toast('Look salvo: ' + r.name) }
+  b.disabled = false; if (r) { $('sd').close(); editing = null; renderMontar(); bump($('stage'), 'saved'); toast('Look salvo: ' + r.name) }
 };
 // um registro por dia: tocar de novo troca o look registrado em vez de duplicar
 const sameItems = (a, b) => { const x = normItems(a), y = normItems(b); return SLOTS.every(k => (x[k] ?? null) === (y[k] ?? null)) };
@@ -434,7 +474,7 @@ const wornOn = day => D.wears.find(w => w.day === day);
 async function registerWear(items, day = iso()) {
   const look = editing && sameItems(editing.items, items) ? editing : D.looks.find(l => sameItems(l.items, items)), prev = wornOn(day);
   const r = await save('wears', { day, items, look_id: look?.id || null }, prev?.id);
-  if (r) toast(prev ? 'Look de hoje atualizado' : 'Registrado: você usou esse look hoje');
+  if (r) { bump($('stage'), 'saved'); toast(prev ? 'Look de hoje atualizado' : 'Registrado: você usou esse look hoje') }
   return r;
 }
 $('wore').onclick = () => registerWear(currentItems());
@@ -467,13 +507,14 @@ $('pocc').onclick = e => { const b = e.target.closest('[data-o]'); if (b) b.setA
 const swatch = () => { const h = $('pcol').value ? colorHex($('pcol').value) : detected || ed?.color; $('pswatch').style.background = HEX.test(h || '') ? h : 'transparent'; $('pcol').options[0].textContent = 'Automática' + (detected || ed?.color ? ` (${colorName(detected || ed?.color)})` : '') };
 $('pcol').onchange = swatch;
 const preview = () => {
-  $('prev').innerHTML = (blob ? `<img src="${url}" alt="Prévia da peça recortada">` : ed ? pic(ed) : '<p class="mute">Tire uma foto da peça em qualquer lugar.<br>A IA tira o fundo e acha a cor.</p>') + (busy ? `<div class="busy"><div class="spin"></div>${esc(busy)}</div>` : '');
+  $('prev').innerHTML = (blob ? `<img src="${url}" alt="Prévia da peça recortada">` : ed ? pic(ed) : '<p class="mute">Tire uma foto da peça em qualquer lugar.<br>A IA tira o fundo e acha a cor.</p>') + (busy ? `<div class="busy"><div class="spin">${hanger}</div>${esc(busy)}</div>` : '');
   $('bgrow').hidden = !bmp; $('tolrow').hidden = mode !== 'liso';
   document.querySelectorAll('#cutmode [data-m]').forEach(b => b.setAttribute('aria-pressed', b.dataset.m === mode));
   $('many').hidden = files.length < 2; $('many').textContent = `${files.length} fotos: cada uma vira uma peça com a mesma categoria e o recorte escolhido. A cor é detectada em cada uma.`;
   $('psave').disabled = !!busy;
 };
 const status = t => { busy = t; preview() };
+const hanger = '<svg viewBox="-190 -290 380 540" aria-hidden="true"><g class="sw"><use href="#lg-str"/><use href="#lg-tag"/></g></svg>';
 function openP(p, r) {
   ed = p || null; files = []; bmp = blob = null; detected = null; $('photo').value = $('cam').value = ''; $('dt').textContent = p ? 'Editar peça' : 'Nova peça';
   $('pname').value = p?.name || ''; $('pcat').value = p ? catOf(p) : (CATS[r] || CATS.cima)[0]; $('ppat').value = p?.pattern || 'Lisa'; $('pclim').value = p?.clim || 'Qualquer'; $('pfav').checked = !!p?.favorite;
@@ -528,11 +569,24 @@ async function loadAll() {
   ready = false; renderView();
   try {
     const r = await Promise.all(['pieces', 'looks', 'wears', 'plans'].map(t => api.list(t)));
-    [D.pieces, D.looks, D.wears, D.plans] = r; ready = true;
+    [D.pieces, D.looks, D.wears, D.plans] = r; ready = true; setOffline(false); persist();
     const n = normItems(cur); for (const [s] of EXTRAS) if (slotOf(find(cur[s])) !== s) cur[s] = n[s] ?? null;
-  } catch (e) { toast('Erro ao abrir: ' + msg(e)) }
-  renderView(); fillColors(); loadWx(); scheduleReminder();
+  } catch (e) {
+    const s = !DEMO && me?.id ? await snap.get(me.id) : null;
+    if (s?.data) { Object.assign(D, s.data); ready = true; setOffline(true, s.at) }
+    else toast('Erro ao abrir: ' + msg(e));
+  }
+  renderView(); if (!offline) { fillColors(); loadWx() } scheduleReminder();
 }
+function setOffline(on, at) {
+  offline = on; let b = $('offline');
+  if (!on) return b?.remove();
+  if (!b) { document.querySelector('main').insertAdjacentHTML('afterbegin', '<p id="offline" role="status"></p>'); b = $('offline') }
+  b.textContent = `Sem internet · cópia salva neste aparelho em ${new Date(at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}. Mudanças voltam quando a conexão voltar.`;
+}
+// conexão voltou: recarrega do banco
+addEventListener('online', () => { if (offline && me) enter() });
+
 // peças antigas sem cor: detecta e salva aos poucos
 async function fillColors() {
   for (const p of D.pieces.filter(p => !p.color && IMG.test(p.img))) {
@@ -547,6 +601,7 @@ let signUp = false;
 const authMode = () => {
   $('af').classList.toggle('is-signup', signUp);
   document.querySelectorAll('#af .signup').forEach(e => e.hidden = !signUp);
+  $('aforgot').hidden = signUp; $('aok').textContent = '';
   $('ago').textContent = signUp ? 'Criar Conta' : 'Entrar'; $('asub').textContent = signUp ? 'Crie seu guarda-roupa.' : 'Entre para ver seu guarda-roupa.';
   $('aswap').textContent = signUp ? 'Já tenho conta' : 'Criar conta'; $('apass').autocomplete = signUp ? 'new-password' : 'current-password'; $('aerr').textContent = '';
 };
@@ -571,8 +626,46 @@ $('af').onsubmit = async e => {
   }
   b.disabled = false;
 };
+// ---------- recuperar senha ----------
+// 1) "Esqueci minha senha" manda um e-mail (Neon Auth) com um link de volta para este site.
+// 2) O link abre o app com ?token=…; o formulário #rf grava a senha nova.
+$('aforgot').onclick = async () => {
+  const email = $('aemail').value.trim(), b = $('aforgot'), err = t => $('aerr').textContent = t;
+  $('aok').textContent = '';
+  if (!/^\S+@\S+\.\S+$/.test(email)) { err('Digite seu e-mail no campo acima e toque de novo em “Esqueci minha senha”.'); return $('aemail').focus() }
+  if (DEMO) return err('Indisponível na demonstração.');
+  b.disabled = true; err('');
+  try {
+    const r = await client.auth.requestPasswordReset({ email, redirectTo: location.origin + '/' });
+    if (r?.error) throw r.error;
+    $('aok').textContent = 'Se existir uma conta com esse e-mail, enviamos um link para criar uma senha nova. Confira também o spam.';
+  } catch (x) { err(/rate|too many/i.test(msg(x)) ? 'Muitas tentativas. Espere um pouco e tente de novo.' : 'Não consegui enviar o e-mail: ' + msg(x)) }
+  b.disabled = false;
+};
+const resetQ = new URLSearchParams(location.search), resetToken = resetQ.get('token');
+const showReset = on => { $('rf').hidden = !on; $('af').hidden = on; if (on) $('rpass').focus() };
+const clearQuery = () => history.replaceState(null, '', location.pathname + location.hash);
+if (resetQ.get('error') === 'INVALID_TOKEN') { clearQuery(); setTimeout(() => { $('aerr').textContent = 'Esse link de nova senha expirou ou já foi usado. Peça outro em “Esqueci minha senha”.' }) }
+if (resetToken) showReset(true);
+$('rback').onclick = () => { clearQuery(); showReset(false); $('aemail').focus() };
+$('rf').onsubmit = async e => {
+  e.preventDefault(); const p1 = $('rpass').value, b = $('rgo'), err = t => $('rerr').textContent = t;
+  if (p1.length < 8) return err('A senha precisa ter pelo menos 8 caracteres.');
+  if (p1 !== $('rpass2').value) return err('As senhas não são iguais.');
+  b.disabled = true; err('');
+  try {
+    const r = await client.auth.resetPassword({ newPassword: p1, token: resetToken });
+    if (r?.error) throw r.error;
+    $('rpass').value = $('rpass2').value = ''; clearQuery(); showReset(false);
+    $('aok').textContent = 'Senha nova salva. Entre com ela.'; $('aemail').focus();
+  } catch (x) { err(/invalid|expired/i.test((x?.code || '') + msg(x)) ? 'Esse link expirou ou já foi usado. Volte e peça outro.' : 'Não deu certo: ' + msg(x)) }
+  b.disabled = false;
+};
+
 const logout = async () => {
   if (!DEMO) try { await client.auth.signOut() } catch { }
+  // apaga a cópia offline e a última conta deste aparelho
+  await snap.clear(); try { localStorage.removeItem('of-last-user') } catch { } setOffline(false);
   for (const k in D) D[k] = []; cur = {}; hist = []; fut = []; locks = {}; editing = null; ls.set('of-sel', {}); me = null; $('auth').hidden = false; renderView();
 };
 $('logout').onclick = logout; $('logout2').onclick = logout;
@@ -601,9 +694,19 @@ $('avfile').onchange = async e => {
   } catch { toast('Não consegui abrir essa imagem. Tente JPG, PNG ou WEBP.') }
 };
 
+// ---------- abertura ----------
+// A animação completa roda uma vez por sessão; nas outras vezes a tela de abertura só cobre o carregamento.
+const t0 = performance.now(), first = !sessionStorage.getItem('of-splash');
+try { sessionStorage.setItem('of-splash', 1) } catch { }
+if (!first || matchMedia('(prefers-reduced-motion: reduce)').matches) $('splash').classList.add('quick');
+const splashOff = async () => {
+  const wait = first ? 1500 - (performance.now() - t0) : 0; if (wait > 0) await new Promise(r => setTimeout(r, wait));
+  $('splash').classList.add('done'); movePill();
+};
+
 show(location.hash.slice(1)); authMode();
 (async () => {
-  if (DEMO) { $('auth').hidden = true; me = { id: 'demo', name: 'Demonstração' }; await (await import('./demo.js')).seed(api); return loadAll() }
-  try { const { data } = await client.auth.getSession(); if (data?.session) return enter() } catch { }
-  $('auth').hidden = false; $('aemail').focus();
+  if (DEMO) { $('auth').hidden = true; me = { id: 'demo', name: 'Demonstração' }; await (await import('./demo.js')).seed(api); await loadAll(); return splashOff() }
+  try { const { data } = await client.auth.getSession(); if (data?.session) { $('auth').hidden = true; await Promise.race([enter(), new Promise(r => setTimeout(r, 3500))]); return splashOff() } } catch { }
+  await splashOff(); $('auth').hidden = false; $('aemail').focus();
 })();
