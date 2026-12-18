@@ -50,6 +50,7 @@ main{padding:0 max(3vw,16px) 28px}
 .pic img{max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;display:block;-webkit-user-drag:none;filter:drop-shadow(0 18px 24px #0008)}
 .ar{border:0;width:64px;height:64px;padding:0;display:grid;place-items:center;border-radius:50%;color:#fff}
 .ar svg{width:28px;height:44px}.ar:hover{background:#ffffff0d}
+@media(hover:hover){.ar{opacity:0;transition:opacity .2s}.row:hover .ar:not(:disabled),.ar:focus-visible{opacity:1}}
 .ghost{border:1px dashed #3a3936;border-radius:18px;width:min(260px,70%);height:80%;display:grid;place-items:center;color:var(--mute);font-size:14px;text-align:center;padding:12px;white-space:normal}
 .row.pes .ghost{height:90%}
 .floor{position:absolute;left:50%;bottom:-1%;width:min(420px,72%);height:9%;transform:translateX(-50%);background:radial-gradient(ellipse at center, #0009 0%, #0006 34%, #0002 62%, transparent 78%);filter:blur(13px);pointer-events:none;z-index:0}
@@ -129,7 +130,7 @@ dialog{border:1px solid var(--line);border-radius:22px;background:var(--panel);c
 dialog::backdrop{background:#000c;backdrop-filter:blur(4px)}
 dialog[open]{animation:fade .25s ease}
 form,.stack{display:grid;gap:14px}.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-#prev{position:relative;height:240px;border-radius:16px;overflow:hidden;background:repeating-conic-gradient(#1c1c1b 0 25%,#121211 0 50%) 0 0/18px 18px;display:grid;place-items:center;padding:12px;text-align:center}
+#prev{position:relative;height:240px;border-radius:16px;overflow:hidden;background:#181817;display:grid;place-items:center;padding:12px;text-align:center}
 #prev>img{position:absolute;inset:12px;width:calc(100% - 24px);height:calc(100% - 24px);object-fit:contain}
 #prev .busy{position:absolute;inset:0;display:grid;place-content:center;gap:12px;background:#000b;font-size:14px;padding:16px}
 .spin{width:28px;height:28px;margin:0 auto;border:2px solid #fff3;border-top-color:#fff;border-radius:50%;animation:sp .8s linear infinite}
@@ -138,7 +139,7 @@ form,.stack{display:grid;gap:14px}.two{display:grid;grid-template-columns:1fr 1f
 .filebtn:hover{border-color:#55524d}.filebtn:focus-within{outline:2px solid var(--hot);outline-offset:3px}
 .filebtn input{position:absolute;inset:0;opacity:0;cursor:pointer;min-height:0}
 .colorpick{display:flex;gap:8px;align-items:center}.colorpick i{width:28px;height:28px;border-radius:50%;flex:none;border:1px solid #fff3;background:transparent}
-.ck{display:flex;align-items:center;gap:10px;color:var(--ink);font-size:14px;min-height:44px}.ck input{width:20px;min-height:20px;accent-color:var(--gold)}
+.ck{display:flex;align-items:center;gap:10px;color:var(--ink);font-size:14px;min-height:44px}.ck input{appearance:none;flex:none;width:20px;height:20px;min-height:20px;margin:0;padding:0;border:0;border-radius:4px;background:var(--ink);display:grid;place-items:center;cursor:pointer}.ck input:checked::after{content:'';width:6px;height:11px;border:solid #0a0a0a;border-width:0 2px 2px 0;transform:translateY(-1px) rotate(45deg)}
 input[type=range]{padding:0;border:0;accent-color:#fff}
 #toast{position:fixed;left:50%;bottom:calc(20px + var(--nav));transform:translateX(-50%);background:var(--ink);color:#0a0a0a;padding:12px 18px;border-radius:999px;max-width:92vw;z-index:9;font-weight:500;box-shadow:0 10px 30px #0008;animation:fade .2s ease}
 
@@ -146,8 +147,12 @@ input[type=range]{padding:0;border:0;accent-color:#fff}
 #auth{position:fixed;inset:0;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 110%,#ffffff1a,transparent 60%),var(--bg);z-index:8;padding:20px}
 #auth form{width:min(380px,100%)}#auth .logo{font-size:64px;margin:0}
 #auth .sub{color:var(--mute);font-size:14px;margin-top:-6px}
+#auth .ahead{display:grid;gap:14px}
+#af.is-signup .ahead{text-align:center;margin-bottom:12px}#af.is-signup .sub{font-size:15px}
+#af .two{grid-template-columns:minmax(0,1fr) minmax(0,1.35fr)}#af .user input{width:60%}
+#auth input{min-height:44px}
 #auth .err{color:#ff8a8a;font-size:14px;min-height:21px}
-.link{border:0;padding:0;min-height:auto;color:var(--mute);text-decoration:underline;justify-self:start}
+.link{border:0;padding:0;min-height:auto;color:var(--mute);text-decoration:underline;justify-self:center}
 
 /* celular */
 @media(max-width:760px){
