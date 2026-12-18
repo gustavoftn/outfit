@@ -1,6 +1,7 @@
 import { createClient } from '@neon/neon-js';
 import { cut } from './cutout.js';
 import { COLORS, colorName, colorHex, dominant, harmony } from './color.js';
+import { snap } from './offline.js';
 
 // ---------- dados ----------
 // Neon: login (Managed Better Auth) + Data API. Cada pessoa só vê as próprias linhas (RLS).
@@ -10,6 +11,24 @@ const client = DEMO ? null : createClient({
   auth: { url: 'https://ep-still-hall-b6th5dta.neonauth.c-2.sa-east-1.aws.neon.tech/neondb/auth' },
   dataApi: { url: 'https://ep-still-hall-b6th5dta.apirest.c-2.sa-east-1.aws.neon.tech/neondb/rest/v1' },
 });
+// Sem internet, a sessão não pode ser conferida no servidor. Se a última pessoa que entrou neste
+// aparelho ainda não saiu da conta, o app abre a cópia local (só leitura) em vez da tela de login.
+// Nenhum dado do servidor é liberado: o banco continua exigindo o token de verdade (RLS).
+if (client) {
+  const auth = client.auth, getSession = (...a) => auth.getSession(...a);
+  const offlineSession = async (...a) => {
+    const r = await getSession(...a).catch(error => ({ data: null, error }));
+    const u = r?.data?.user;
+    if (r?.data?.session && u) { ls.set('of-last-user', { id: u.id, name: u.name, email: u.email }); return r }
+    const last = ls.get('of-last-user', null), down = !navigator.onLine || (r?.error && !r.error.status);
+    return last?.id && down ? { data: { session: { offline: true }, user: last }, error: null } : r;
+  };
+  // client.auth é um Proxy do Better Auth: em vez de mudar ele, embrulha só o getSession
+  client.auth = new Proxy(auth, { get: (t, k) => k === 'getSession' ? offlineSession : t[k] });
+}
+// PWA: guarda o app para abrir offline (só no site publicado, não no `npm run dev`)
+if ('serviceWorker' in navigator && import.meta.env.PROD) addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => { }));
+let offline = false;
 const COLS = {
   pieces: 'id,name,kind,category,color,clim,occasions,favorite,img,created_at',
   looks: 'id,name,items,occasion,favorite,created_at',
@@ -46,7 +65,9 @@ const isDress = p => p?.kind === 'unica';
 // ---------- utilidades ----------
 const $ = i => document.getElementById(i), esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const HEX = /^#[0-9a-f]{6}$/, IMG = /^data:image\/(png|webp|jpeg);base64,[A-Za-z0-9+/=]+$/;
-const pic = p => `<img src="${IMG.test(p.img) ? p.img : ''}" alt="${esc(p.name)}" draggable="false">`;
+// texto alternativo: nome + categoria e cor quando o nome não diz
+const altOf = p => { const n = p.name || '', extra = [catOf(p), colorName(p.color)].filter(x => x && !n.toLowerCase().includes(x.toLowerCase())); return [n, extra.join(', ').toLowerCase()].filter(Boolean).join(', ') };
+const pic = p => `<img src="${IMG.test(p.img) ? p.img : ''}" alt="${esc(altOf(p))}" loading="lazy" decoding="async" draggable="false">`;
 const dot = h => HEX.test(h || '') ? `<i class="dot" style="background:${h}"></i>` : '';
 const ls = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d } catch { return d } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)) } catch { } } };
 const msg = e => e?.message || String(e || 'erro');
@@ -228,12 +249,17 @@ function renderStats() {
 }
 
 // ---------- ações ----------
+// guarda a última cópia neste aparelho (para abrir sem internet), sem travar a tela
+let pt; const persist = () => { if (DEMO || offline || !me?.id) return; clearTimeout(pt); pt = setTimeout(() => snap.set(me.id, D), 800) };
+const offlineMsg = 'Sem internet: dá para ver tudo, mas mudanças só quando a conexão voltar.';
 async function save(t, row, id) {
-  try { const r = id ? await api.update(t, id, row) : await api.insert(t, row); D[t] = [r, ...D[t].filter(x => x.id !== r.id)]; renderView(); return r }
+  if (offline) { toast(offlineMsg); return null }
+  try { const r = id ? await api.update(t, id, row) : await api.insert(t, row); D[t] = [r, ...D[t].filter(x => x.id !== r.id)]; renderView(); persist(); return r }
   catch (e) { toast('Não foi possível salvar: ' + msg(e)); return null }
 }
 async function del(t, id) {
-  try { await api.remove(t, id); D[t] = D[t].filter(x => x.id !== id); renderView(); return true }
+  if (offline) { toast(offlineMsg); return false }
+  try { await api.remove(t, id); D[t] = D[t].filter(x => x.id !== id); renderView(); persist(); return true }
   catch (e) { toast('Não foi possível apagar: ' + msg(e)); return false }
 }
 async function setPlan(day, items, look_id = null) {
@@ -396,10 +422,23 @@ async function loadAll() {
   ready = false; renderView();
   try {
     const r = await Promise.all(['pieces', 'looks', 'wears', 'plans'].map(t => api.list(t)));
-    [D.pieces, D.looks, D.wears, D.plans] = r; ready = true;
-  } catch (e) { toast('Erro ao abrir: ' + msg(e)) }
-  renderView(); fillColors();
+    [D.pieces, D.looks, D.wears, D.plans] = r; ready = true; setOffline(false); persist();
+  } catch (e) {
+    const s = !DEMO && me?.id ? await snap.get(me.id) : null;
+    if (s?.data) { Object.assign(D, s.data); ready = true; setOffline(true, s.at) }
+    else toast('Erro ao abrir: ' + msg(e));
+  }
+  renderView(); if (!offline) fillColors();
 }
+function setOffline(on, at) {
+  offline = on; let b = $('offline');
+  if (!on) return b?.remove();
+  if (!b) { document.querySelector('main').insertAdjacentHTML('afterbegin', '<p id="offline" role="status"></p>'); b = $('offline') }
+  b.textContent = `Sem internet · cópia salva neste aparelho em ${new Date(at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}. Mudanças voltam quando a conexão voltar.`;
+}
+// conexão voltou: recarrega do banco
+addEventListener('online', () => { if (offline && me) enter() });
+
 // peças antigas sem cor: detecta e salva aos poucos
 async function fillColors() {
   for (const p of D.pieces.filter(p => !p.color && IMG.test(p.img))) {
@@ -414,6 +453,7 @@ let signUp = false;
 const authMode = () => {
   $('af').classList.toggle('is-signup', signUp);
   document.querySelectorAll('#af .signup').forEach(e => e.hidden = !signUp);
+  $('aforgot').hidden = signUp; $('aok').textContent = '';
   $('ago').textContent = signUp ? 'Criar Conta' : 'Entrar'; $('asub').textContent = signUp ? 'Crie seu guarda-roupa.' : 'Entre para ver seu guarda-roupa.';
   $('aswap').textContent = signUp ? 'Já tenho conta' : 'Criar conta'; $('apass').autocomplete = signUp ? 'new-password' : 'current-password'; $('aerr').textContent = '';
 };
@@ -438,8 +478,46 @@ $('af').onsubmit = async e => {
   }
   b.disabled = false;
 };
+// ---------- recuperar senha ----------
+// 1) "Esqueci minha senha" manda um e-mail (Neon Auth) com um link de volta para este site.
+// 2) O link abre o app com ?token=…; o formulário #rf grava a senha nova.
+$('aforgot').onclick = async () => {
+  const email = $('aemail').value.trim(), b = $('aforgot'), err = t => $('aerr').textContent = t;
+  $('aok').textContent = '';
+  if (!/^\S+@\S+\.\S+$/.test(email)) { err('Digite seu e-mail no campo acima e toque de novo em “Esqueci minha senha”.'); return $('aemail').focus() }
+  if (DEMO) return err('Indisponível na demonstração.');
+  b.disabled = true; err('');
+  try {
+    const r = await client.auth.requestPasswordReset({ email, redirectTo: location.origin + '/' });
+    if (r?.error) throw r.error;
+    $('aok').textContent = 'Se existir uma conta com esse e-mail, enviamos um link para criar uma senha nova. Confira também o spam.';
+  } catch (x) { err(/rate|too many/i.test(msg(x)) ? 'Muitas tentativas. Espere um pouco e tente de novo.' : 'Não consegui enviar o e-mail: ' + msg(x)) }
+  b.disabled = false;
+};
+const resetQ = new URLSearchParams(location.search), resetToken = resetQ.get('token');
+const showReset = on => { $('rf').hidden = !on; $('af').hidden = on; if (on) $('rpass').focus() };
+const clearQuery = () => history.replaceState(null, '', location.pathname + location.hash);
+if (resetQ.get('error') === 'INVALID_TOKEN') { clearQuery(); setTimeout(() => { $('aerr').textContent = 'Esse link de nova senha expirou ou já foi usado. Peça outro em “Esqueci minha senha”.' }) }
+if (resetToken) showReset(true);
+$('rback').onclick = () => { clearQuery(); showReset(false); $('aemail').focus() };
+$('rf').onsubmit = async e => {
+  e.preventDefault(); const p1 = $('rpass').value, b = $('rgo'), err = t => $('rerr').textContent = t;
+  if (p1.length < 8) return err('A senha precisa ter pelo menos 8 caracteres.');
+  if (p1 !== $('rpass2').value) return err('As senhas não são iguais.');
+  b.disabled = true; err('');
+  try {
+    const r = await client.auth.resetPassword({ newPassword: p1, token: resetToken });
+    if (r?.error) throw r.error;
+    $('rpass').value = $('rpass2').value = ''; clearQuery(); showReset(false);
+    $('aok').textContent = 'Senha nova salva. Entre com ela.'; $('aemail').focus();
+  } catch (x) { err(/invalid|expired/i.test((x?.code || '') + msg(x)) ? 'Esse link expirou ou já foi usado. Volte e peça outro.' : 'Não deu certo: ' + msg(x)) }
+  b.disabled = false;
+};
+
 const logout = async () => {
   if (!DEMO) try { await client.auth.signOut() } catch { }
+  // apaga a cópia offline e a última conta deste aparelho
+  await snap.clear(); try { localStorage.removeItem('of-last-user') } catch { } setOffline(false);
   for (const k in D) D[k] = []; cur = {}; hist = []; fut = []; locks = {}; editing = null; ls.set('of-sel', {}); me = null; $('auth').hidden = false; renderView();
 };
 $('logout').onclick = logout; $('logout2').onclick = logout;
