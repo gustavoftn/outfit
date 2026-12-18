@@ -59,10 +59,27 @@ export async function cut(b, mode, edge, onStatus) {
   let x0 = outW, y0 = outH, x1 = -1, y1 = -1;
   for (let j = 0; j < outH; j++) for (let i = 0; i < outW; i++) if (a[(j * outW + i) * 4 + 3] > 12) { if (i < x0) x0 = i; if (i > x1) x1 = i; if (j < y0) y0 = j; if (j > y1) y1 = j }
   if (x1 < x0) throw Error('a IA não achou nenhuma peça na foto. Tente outra foto ou “Fundo liso”.');
-  const cw = x1 - x0 + 1, ch = y1 - y0 + 1, k = Math.min(1, 900 / Math.max(cw, ch));
+  const cw = x1 - x0 + 1, ch = y1 - y0 + 1, k = Math.min(1, MAX / Math.max(cw, ch));
   const o = document.createElement('canvas'); o.width = Math.round(cw * k); o.height = Math.round(ch * k);
   const ox = o.getContext('2d'); ox.imageSmoothingQuality = 'high'; ox.drawImage(c, x0, y0, cw, ch, 0, 0, o.width, o.height);
-  const webp = await new Promise(r => o.toBlob(r, 'image/webp', 0.9));
-  return webp?.type === 'image/webp' ? webp : new Promise(r => o.toBlob(r, 'image/png'));
+  return compress(o);
+}
+
+// Comprime antes de enviar: o guarda-roupa inteiro é baixado ao abrir o app, então cada peça
+// fica com no máximo 800 px e ~160 KB. WEBP mantém o fundo transparente; baixa a qualidade
+// aos poucos até caber. Sem WEBP (Safari antigo), cai para PNG.
+const MAX = 800, TARGET = 160 * 1024;
+const blobOf = (c, type, q) => new Promise(r => c.toBlob(r, type, q));
+async function compress(c) {
+  let q = 0.85, b = await blobOf(c, 'image/webp', q);
+  if (b?.type !== 'image/webp') return blobOf(c, 'image/png');
+  while (b.size > TARGET && q > 0.5) { q -= 0.1; b = await blobOf(c, 'image/webp', q) }
+  if (b.size > TARGET && c.width > 480) {
+    const s = document.createElement('canvas'), k = 480 / Math.max(c.width, c.height);
+    s.width = Math.round(c.width * k); s.height = Math.round(c.height * k);
+    const x = s.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(c, 0, 0, s.width, s.height);
+    b = await blobOf(s, 'image/webp', 0.7);
+  }
+  return b;
 }
 
