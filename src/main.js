@@ -1,6 +1,7 @@
 import { createClient } from '@neon/neon-js';
 import { cut } from './cutout.js';
 import { COLORS, colorName, colorHex, dominant, harmony } from './color.js';
+import { snap } from './offline.js';
 
 // ---------- dados ----------
 // Neon: login (Managed Better Auth) + Data API. Cada pessoa só vê as próprias linhas (RLS).
@@ -10,6 +11,24 @@ const client = DEMO ? null : createClient({
   auth: { url: 'https://ep-still-hall-b6th5dta.neonauth.c-2.sa-east-1.aws.neon.tech/neondb/auth' },
   dataApi: { url: 'https://ep-still-hall-b6th5dta.apirest.c-2.sa-east-1.aws.neon.tech/neondb/rest/v1' },
 });
+// Sem internet, a sessão não pode ser conferida no servidor. Se a última pessoa que entrou neste
+// aparelho ainda não saiu da conta, o app abre a cópia local (só leitura) em vez da tela de login.
+// Nenhum dado do servidor é liberado: o banco continua exigindo o token de verdade (RLS).
+if (client) {
+  const auth = client.auth, getSession = (...a) => auth.getSession(...a);
+  const offlineSession = async (...a) => {
+    const r = await getSession(...a).catch(error => ({ data: null, error }));
+    const u = r?.data?.user;
+    if (r?.data?.session && u) { ls.set('of-last-user', { id: u.id, name: u.name, email: u.email }); return r }
+    const last = ls.get('of-last-user', null), down = !navigator.onLine || (r?.error && !r.error.status);
+    return last?.id && down ? { data: { session: { offline: true }, user: last }, error: null } : r;
+  };
+  // client.auth é um Proxy do Better Auth: em vez de mudar ele, embrulha só o getSession
+  client.auth = new Proxy(auth, { get: (t, k) => k === 'getSession' ? offlineSession : t[k] });
+}
+// PWA: guarda o app para abrir offline (só no site publicado, não no `npm run dev`)
+if ('serviceWorker' in navigator && import.meta.env.PROD) addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => { }));
+let offline = false;
 const COLS = {
   pieces: 'id,name,kind,category,color,clim,occasions,favorite,img,created_at',
   looks: 'id,name,items,occasion,favorite,created_at',
@@ -46,7 +65,9 @@ const isDress = p => p?.kind === 'unica';
 // ---------- utilidades ----------
 const $ = i => document.getElementById(i), esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const HEX = /^#[0-9a-f]{6}$/, IMG = /^data:image\/(png|webp|jpeg);base64,[A-Za-z0-9+/=]+$/;
-const pic = p => `<img src="${IMG.test(p.img) ? p.img : ''}" alt="${esc(p.name)}" draggable="false">`;
+// texto alternativo: nome + categoria e cor quando o nome não diz
+const altOf = p => { const n = p.name || '', extra = [catOf(p), colorName(p.color)].filter(x => x && !n.toLowerCase().includes(x.toLowerCase())); return [n, extra.join(', ').toLowerCase()].filter(Boolean).join(', ') };
+const pic = p => `<img src="${IMG.test(p.img) ? p.img : ''}" alt="${esc(altOf(p))}" loading="lazy" decoding="async" draggable="false">`;
 const dot = h => HEX.test(h || '') ? `<i class="dot" style="background:${h}"></i>` : '';
 const ls = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d } catch { return d } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)) } catch { } } };
 const msg = e => e?.message || String(e || 'erro');
@@ -140,11 +161,11 @@ function suggest(rng = Math.random, keep = {}) {
 function apply(res, label) {
   if (!res) return toast('Nenhuma peça combina com esses filtros.');
   const n = {}; for (const k of ['cima', 'baixo', 'pes', 'acess']) n[k] = res.o[k]?.id ?? null;
-  const d = {}; for (const [r] of ROWS) if (n[r] !== now()[r]?.id) d[r] = Math.random() < .5 ? 'in-l' : 'in-r';
+  const d = {}; for (const [r] of ROWS) if (n[r] !== now()[r]?.id) d[r] = 'in-s';
   setCur(n, d); toast(`${label} · combinação de cores ${scoreLabel(res.h)}`);
 }
 const kept = () => { const o = now(), k = {}; for (const r of ['cima', 'baixo', 'pes', 'acess']) if (locks[r]) k[r] = o[r]; return k };
-const shuffle = () => apply(suggest(Math.random, kept()), 'Sorteado');
+const shuffle = () => (bump($('shuffle'), 'go'), apply(suggest(Math.random, kept()), 'Sorteado'));
 function lookOfDay() {
   const plan = D.plans.find(p => p.day === iso());
   if (plan) { setCur({ cima: null, baixo: null, pes: null, acess: null, ...plan.items }, { cima: 'in-r', baixo: 'in-r', pes: 'in-r' }); return toast('Look do dia: o que você planejou para hoje') }
@@ -160,19 +181,23 @@ function matchWith(p) {
 const chev = d => `<svg viewBox="0 0 30 46" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="${d ? 'M4 4L26 23 4 42' : 'M26 4L4 23 26 42'}"/></svg>`;
 const lockSvg = on => `<svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="${on ? 'M8 11V7a4 4 0 0 1 8 0v4' : 'M8 11V7a4 4 0 0 1 7.5-2'}"/></svg>`;
 const lockBtn = (r, label) => `<button class="lock" data-a="lock" data-r="${r}" aria-pressed="${!!locks[r]}" aria-label="${locks[r] ? 'Destravar' : 'Travar'} ${label} no sorteio">${lockSvg(locks[r])}</button>`;
+// altura relativa de cada linha do montador; linhas novas (casaco, boné…) entram com o peso padrão
+const WEIGHT = { cima: 31, baixo: 45, pes: 16 };
 function renderMontar() {
-  const o = now(), st = $('stage'); st.querySelectorAll('.row,.acc').forEach(e => e.remove());
+  const o = now(), st = $('stage'), dress = isDress(o.cima); st.querySelectorAll('.row,.acc').forEach(e => e.remove());
   st.insertAdjacentHTML('beforeend', ROWS.map(([r, label]) => {
-    const p = o[r], l = rowList(r), n = l.length, hide = r === 'baixo' && isDress(o.cima);
+    const p = o[r], l = rowList(r), n = l.length, hide = r === 'baixo' && dress;
     const [act, empty] = !ready ? ['', 'Carregando…'] : n ? ['step" data-d="1', 'Escolher ' + label.toLowerCase()] : list(r).length ? ['clearf', 'Nenhuma peça para esse filtro · limpar filtros'] : ['addp', 'Adicionar ' + label.toLowerCase()];
     const off = n < (p ? 2 : 1) ? ' disabled' : '';
-    return `<div class="row ${r}" data-r="${r}"${hide ? ' style="visibility:hidden"' : ''}>` +
+    return `<div class="row ${r}" data-r="${r}"${hide ? ' hidden' : ''}>` +
       `<button class="ar" data-a="step" data-r="${r}" data-d="-1" aria-label="${label}: anterior"${off}>${chev(0)}</button>` +
-      `<div class="pic" data-r="${r}">${p ? `<div class="fit ${dir[r] || ''}">${pic(p)}</div>${lockBtn(r, label.toLowerCase())}<span class="tag">${esc(p.name)} · ${l.indexOf(p) + 1}/${n}</span>` : `<button class="ghost" data-a="${act}" data-r="${r}"${ready ? '' : ' disabled'}>${empty}</button>`}</div>` +
+      `<div class="pic" data-r="${r}">${p ? `<div class="fit ${dir[r] || ''}">${pic(p)}</div>${lockBtn(r, label.toLowerCase())}<span class="tag" title="${esc(p.name)}"><span>${esc(p.name)}</span>${n > 1 ? `<em>${l.indexOf(p) + 1}/${n}</em>` : ''}</span>` : `<button class="ghost" data-a="${act}" data-r="${r}"${ready ? '' : ' disabled'}>${empty}</button>`}</div>` +
       `<button class="ar" data-a="step" data-r="${r}" data-d="1" aria-label="${label}: próxima"${off}>${chev(1)}</button></div>`;
   }).join(''));
   if (accs().length) st.insertAdjacentHTML('beforeend', `<div class="acc"><button class="slot${o.acess ? ' on' : ''}" data-a="acc" aria-label="Acessório: ${o.acess ? esc(o.acess.name) : 'nenhum'}. Toque para trocar">${o.acess ? pic(o.acess) : '+ acessório'}</button>${o.acess ? lockBtn('acess', 'acessório') : ''}</div>`);
-  if (isDress(o.cima)) st.querySelector('.row.cima').style.gridRow = '1 / span 2';
+  // as linhas dividem a altura disponível: com mais peças, cada uma encolhe em vez de vazar da tela
+  st.style.gridTemplateRows = ROWS.filter(([r]) => !(r === 'baixo' && dress)).map(([r]) => `minmax(0,${(WEIGHT[r] || 24) + (r === 'cima' && dress ? WEIGHT.baixo : 0)}fr)`).join(' ');
+  fitStage();
   dir = {}; ls.set('of-sel', cur);
   const any = D.pieces.length;
   for (const id of ['shuffle', 'daily', 'savebtn', 'wore', 'share']) $(id).disabled = !any;
@@ -187,6 +212,14 @@ function step(r, d) {
   const n = i < 0 ? l[0] : l[(i + d + l.length) % l.length];
   setCur({ ...cur, [r]: n.id }, { [r]: d > 0 ? 'in-r' : 'in-l' }); $('stage').querySelector(`.ar[data-r="${r}"][data-d="${d}"]`)?.focus();
 }
+// o palco ocupa a altura que sobra entre o topo e os botões, para o look inteiro caber na tela sem rolar
+function fitStage() {
+  const st = $('stage'), dock = document.querySelector('#v-montar .dock'); if (view !== 'montar' || !st.offsetParent) return;
+  const m = getComputedStyle(dock), hint = document.querySelector('#v-montar .hint'), nav = parseFloat(getComputedStyle(document.querySelector('.app')).paddingBottom) || 0;
+  const below = dock.offsetHeight + parseFloat(m.marginTop) + parseFloat(m.marginBottom) + (hint.offsetParent ? hint.offsetHeight + 10 : 0) + nav + 28;
+  st.style.height = Math.round(Math.max(260, Math.min(820, innerHeight - (st.getBoundingClientRect().top + scrollY) - below))) + 'px';
+}
+addEventListener('resize', fitStage);
 function setFilter(k, v) {
   F[k] = v; document.querySelectorAll('#fclim [data-c]').forEach(b => b.setAttribute('aria-pressed', b.dataset.c === F.clim)); $('focc').value = F.occ; renderMontar();
 }
@@ -198,8 +231,17 @@ function show(v) {
   view = VIEWS.includes(v) ? v : 'montar';
   for (const x of VIEWS) $('v-' + x).hidden = x !== view;
   document.querySelectorAll('#nav [data-v]').forEach(b => b.dataset.v === view ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
-  renderView(); scrollTo({ top: 0 });
+  renderView(); scrollTo({ top: 0 }); movePill();
+  const sec = $('v-' + view); sec.classList.remove('enter'); sec.offsetWidth; sec.classList.add('enter');
+  sec.querySelectorAll('.card,.lk,.day,.kpi,.panel,.sec').forEach((e, i) => e.style.setProperty('--n', Math.min(i, 14)));
+  clearTimeout(show.t); show.t = setTimeout(() => sec.classList.remove('enter'), 1300);
 }
+function movePill() {
+  const b = document.querySelector('#nav [aria-current=page]'), p = $('navpill'); if (!b || !b.offsetWidth) return p.classList.remove('on');
+  p.style.transform = `translate(${b.offsetLeft}px,${b.offsetTop}px)`; p.style.width = b.offsetWidth + 'px'; p.style.height = b.offsetHeight + 'px';
+  requestAnimationFrame(() => p.classList.add('on'));
+}
+addEventListener('resize', movePill);
 addEventListener('hashchange', () => show(location.hash.slice(1)));
 function renderView() { renderMontar(); ({ roupas: renderRoupas, looks: renderLooks, semana: renderSemana, perfil: renderStats })[view]?.() }
 
@@ -277,12 +319,17 @@ function renderStats() {
 }
 
 // ---------- ações ----------
+// guarda a última cópia neste aparelho (para abrir sem internet), sem travar a tela
+let pt; const persist = () => { if (DEMO || offline || !me?.id) return; clearTimeout(pt); pt = setTimeout(() => snap.set(me.id, D), 800) };
+const offlineMsg = 'Sem internet: dá para ver tudo, mas mudanças só quando a conexão voltar.';
 async function save(t, row, id) {
-  try { const r = id ? await api.update(t, id, row) : await api.insert(t, row); D[t] = [r, ...D[t].filter(x => x.id !== r.id)]; renderView(); return r }
+  if (offline) { toast(offlineMsg); return null }
+  try { const r = id ? await api.update(t, id, row) : await api.insert(t, row); D[t] = [r, ...D[t].filter(x => x.id !== r.id)]; renderView(); persist(); return r }
   catch (e) { toast('Não foi possível salvar: ' + msg(e)); return null }
 }
 async function del(t, id) {
-  try { await api.remove(t, id); D[t] = D[t].filter(x => x.id !== id); renderView(); return true }
+  if (offline) { toast(offlineMsg); return false }
+  try { await api.remove(t, id); D[t] = D[t].filter(x => x.id !== id); renderView(); persist(); return true }
   catch (e) { toast('Não foi possível apagar: ' + msg(e)); return false }
 }
 async function setPlan(day, items, look_id = null) {
@@ -296,13 +343,13 @@ const A = {
   guide() { go('roupas'); $('guide').scrollIntoView({ block: 'start' }) },
   guideoff() { ls.set('of-guide-off', true); renderView(); toast('Guia escondido. Ele não volta a aparecer neste aparelho.') },
   clearf() { setFilter('clim', 'Qualquer'); setFilter('occ', '') },
-  lock(b) { const r = b.dataset.r; locks[r] = !locks[r]; renderMontar(); toast(locks[r] ? 'Peça travada: o sorteio não troca ela' : 'Peça destravada') },
+  lock(b) { const r = b.dataset.r; locks[r] = !locks[r]; renderMontar(); bump($('stage').querySelector(`.lock[data-r="${r}"]`)); toast(locks[r] ? 'Peça travada: o sorteio não troca ela' : 'Peça destravada') },
   acc() { const l = [null, ...accs().filter(p => eligible(p) || p.id === cur.acess)], i = l.findIndex(p => (p?.id ?? null) === (cur.acess ?? null)); setCur({ ...cur, acess: l[(i + 1) % l.length]?.id ?? null }) },
   edit(b) { openP(find(b.dataset.id)) },
   wear(b) { const p = find(b.dataset.id); if (p.kind === 'acess') setCur({ ...cur, acess: p.id }); else { const n = { ...cur, [part(p)]: p.id }; if (part(p) === 'baixo' && isDress(now().cima)) n.cima = null; setCur(n, { [part(p)]: 'in-r' }) } go('montar'); toast(p.name + ' no look') },
   match(b) { matchWith(find(b.dataset.id)) },
-  async pfav(b) { const p = find(b.dataset.id); await save('pieces', { favorite: !p.favorite }, p.id) },
-  async lfav(b) { const l = D.looks.find(x => x.id === b.dataset.id); await save('looks', { favorite: !l.favorite }, l.id) },
+  async pfav(b) { const p = find(b.dataset.id); if (await save('pieces', { favorite: !p.favorite }, p.id)) bump(document.querySelector(`[data-a=pfav][data-id="${p.id}"]`)) },
+  async lfav(b) { const l = D.looks.find(x => x.id === b.dataset.id); if (await save('looks', { favorite: !l.favorite }, l.id)) bump(document.querySelector(`[data-a=lfav][data-id="${l.id}"]`)) },
   locc(b) { LF.occ = b.dataset.o; renderLooks() },
   load(b) { const l = D.looks.find(x => x.id === b.dataset.id); editing = null; setCur({ cima: null, baixo: null, pes: null, acess: null, ...l.items }, { cima: 'in-r', baixo: 'in-r', pes: 'in-r' }); go('montar') },
   editlook(b) { A.load(b); editing = D.looks.find(x => x.id === b.dataset.id); renderMontar(); toast('Troque as peças e toque em “Atualizar look”') },
@@ -356,7 +403,7 @@ $('lookocc').innerHTML = opts(OCC); $('scancel').onclick = () => $('sd').close()
 $('sf').onsubmit = async e => {
   e.preventDefault(); const b = $('lsave'); b.disabled = true;
   const r = await save('looks', { name: $('lookname').value.trim() || 'Look ' + (D.looks.length + 1), occasion: $('lookocc').value, favorite: $('lookfav').checked, items: currentItems() });
-  b.disabled = false; if (r) { $('sd').close(); editing = null; renderMontar(); toast('Look salvo: ' + r.name) }
+  b.disabled = false; if (r) { $('sd').close(); editing = null; renderMontar(); bump($('stage'), 'saved'); toast('Look salvo: ' + r.name) }
 };
 $('wore').onclick = async () => {
   const items = currentItems(), look = editing || D.looks.find(l => sameItems(l.items, items));
@@ -454,6 +501,7 @@ const preview = () => {
   $('psave').disabled = !!busy;
 };
 const status = t => { busy = t; preview() };
+const hanger = '<svg viewBox="-190 -290 380 540" aria-hidden="true"><g class="sw"><use href="#lg-str"/><use href="#lg-tag"/></g></svg>';
 function openP(p, r) {
   ed = p || null; files = []; thumbs.forEach(u => URL.revokeObjectURL(u)); thumbs = []; bmp = blob = null; detected = null; $('photo').value = $('cam').value = ''; $('dt').textContent = p ? 'Editar peça' : 'Nova peça';
   $('pname').value = p?.name || ''; $('pcat').value = p ? catOf(p) : CATS[r || 'cima'][0]; $('pclim').value = p?.clim || 'Qualquer'; $('pfav').checked = !!p?.favorite;
@@ -515,10 +563,23 @@ async function loadAll() {
   ready = false; renderView();
   try {
     const r = await Promise.all(['pieces', 'looks', 'wears', 'plans'].map(t => api.list(t)));
-    [D.pieces, D.looks, D.wears, D.plans] = r; ready = true;
-  } catch (e) { toast('Erro ao abrir: ' + msg(e)) }
-  renderView(); fillColors();
+    [D.pieces, D.looks, D.wears, D.plans] = r; ready = true; setOffline(false); persist();
+  } catch (e) {
+    const s = !DEMO && me?.id ? await snap.get(me.id) : null;
+    if (s?.data) { Object.assign(D, s.data); ready = true; setOffline(true, s.at) }
+    else toast('Erro ao abrir: ' + msg(e));
+  }
+  renderView(); if (!offline) fillColors();
 }
+function setOffline(on, at) {
+  offline = on; let b = $('offline');
+  if (!on) return b?.remove();
+  if (!b) { document.querySelector('main').insertAdjacentHTML('afterbegin', '<p id="offline" role="status"></p>'); b = $('offline') }
+  b.textContent = `Sem internet · cópia salva neste aparelho em ${new Date(at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}. Mudanças voltam quando a conexão voltar.`;
+}
+// conexão voltou: recarrega do banco
+addEventListener('online', () => { if (offline && me) enter() });
+
 // peças antigas sem cor: detecta e salva aos poucos
 async function fillColors() {
   for (const p of D.pieces.filter(p => !p.color && IMG.test(p.img))) {
@@ -533,6 +594,7 @@ let signUp = false;
 const authMode = () => {
   $('af').classList.toggle('is-signup', signUp);
   document.querySelectorAll('#af .signup').forEach(e => e.hidden = !signUp);
+  $('aforgot').hidden = signUp; $('aok').textContent = '';
   $('ago').textContent = signUp ? 'Criar Conta' : 'Entrar'; $('asub').textContent = signUp ? 'Crie seu guarda-roupa.' : 'Entre para ver seu guarda-roupa.';
   $('aswap').textContent = signUp ? 'Já tenho conta' : 'Criar conta'; $('apass').autocomplete = signUp ? 'new-password' : 'current-password'; $('aerr').textContent = '';
 };
@@ -557,8 +619,46 @@ $('af').onsubmit = async e => {
   }
   b.disabled = false;
 };
+// ---------- recuperar senha ----------
+// 1) "Esqueci minha senha" manda um e-mail (Neon Auth) com um link de volta para este site.
+// 2) O link abre o app com ?token=…; o formulário #rf grava a senha nova.
+$('aforgot').onclick = async () => {
+  const email = $('aemail').value.trim(), b = $('aforgot'), err = t => $('aerr').textContent = t;
+  $('aok').textContent = '';
+  if (!/^\S+@\S+\.\S+$/.test(email)) { err('Digite seu e-mail no campo acima e toque de novo em “Esqueci minha senha”.'); return $('aemail').focus() }
+  if (DEMO) return err('Indisponível na demonstração.');
+  b.disabled = true; err('');
+  try {
+    const r = await client.auth.requestPasswordReset({ email, redirectTo: location.origin + '/' });
+    if (r?.error) throw r.error;
+    $('aok').textContent = 'Se existir uma conta com esse e-mail, enviamos um link para criar uma senha nova. Confira também o spam.';
+  } catch (x) { err(/rate|too many/i.test(msg(x)) ? 'Muitas tentativas. Espere um pouco e tente de novo.' : 'Não consegui enviar o e-mail: ' + msg(x)) }
+  b.disabled = false;
+};
+const resetQ = new URLSearchParams(location.search), resetToken = resetQ.get('token');
+const showReset = on => { $('rf').hidden = !on; $('af').hidden = on; if (on) $('rpass').focus() };
+const clearQuery = () => history.replaceState(null, '', location.pathname + location.hash);
+if (resetQ.get('error') === 'INVALID_TOKEN') { clearQuery(); setTimeout(() => { $('aerr').textContent = 'Esse link de nova senha expirou ou já foi usado. Peça outro em “Esqueci minha senha”.' }) }
+if (resetToken) showReset(true);
+$('rback').onclick = () => { clearQuery(); showReset(false); $('aemail').focus() };
+$('rf').onsubmit = async e => {
+  e.preventDefault(); const p1 = $('rpass').value, b = $('rgo'), err = t => $('rerr').textContent = t;
+  if (p1.length < 8) return err('A senha precisa ter pelo menos 8 caracteres.');
+  if (p1 !== $('rpass2').value) return err('As senhas não são iguais.');
+  b.disabled = true; err('');
+  try {
+    const r = await client.auth.resetPassword({ newPassword: p1, token: resetToken });
+    if (r?.error) throw r.error;
+    $('rpass').value = $('rpass2').value = ''; clearQuery(); showReset(false);
+    $('aok').textContent = 'Senha nova salva. Entre com ela.'; $('aemail').focus();
+  } catch (x) { err(/invalid|expired/i.test((x?.code || '') + msg(x)) ? 'Esse link expirou ou já foi usado. Volte e peça outro.' : 'Não deu certo: ' + msg(x)) }
+  b.disabled = false;
+};
+
 const logout = async () => {
   if (!DEMO) try { await client.auth.signOut() } catch { }
+  // apaga a cópia offline e a última conta deste aparelho
+  await snap.clear(); try { localStorage.removeItem('of-last-user') } catch { } setOffline(false);
   for (const k in D) D[k] = []; cur = {}; hist = []; fut = []; locks = {}; editing = null; ls.set('of-sel', {}); me = null; $('auth').hidden = false; renderView();
 };
 $('logout').onclick = logout; $('logout2').onclick = logout;
@@ -577,8 +677,10 @@ const avatarSvg = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" c
 function renderAvatar() {
   const src = ls.get(avKey(), null);
   $('avatar').innerHTML = typeof src === 'string' && IMG.test(src) ? `<img src="${src}" alt="Sua foto de perfil">` : avatarSvg;
+  const name = me?.name || me?.email?.split('@')[0] || 'Você';
+  $('pname2').textContent = name; $('pmail').textContent = me?.email || ''; $('pmail').hidden = !me?.email;
 }
-$('avfile').onchange = async e => {
+const onAvatar = async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
   try {
     const b = await createImageBitmap(f), n = 320, k = Math.min(b.width, b.height), c = document.createElement('canvas'); c.width = c.height = n;
@@ -586,10 +688,21 @@ $('avfile').onchange = async e => {
     ls.set(avKey(), c.toDataURL('image/jpeg', .85)); renderAvatar(); toast('Foto de perfil atualizada');
   } catch { toast('Não consegui abrir essa imagem. Tente JPG, PNG ou WEBP.') }
 };
+$('avfile').onchange = onAvatar; document.querySelector('[data-av]').onchange = onAvatar;
+
+// ---------- abertura ----------
+// A animação completa roda uma vez por sessão; nas outras vezes a tela de abertura só cobre o carregamento.
+const t0 = performance.now(), first = !sessionStorage.getItem('of-splash');
+try { sessionStorage.setItem('of-splash', 1) } catch { }
+if (!first || matchMedia('(prefers-reduced-motion: reduce)').matches) $('splash').classList.add('quick');
+const splashOff = async () => {
+  const wait = first ? 1500 - (performance.now() - t0) : 0; if (wait > 0) await new Promise(r => setTimeout(r, wait));
+  $('splash').classList.add('done'); movePill();
+};
 
 show(location.hash.slice(1)); authMode();
 (async () => {
-  if (DEMO) { $('auth').hidden = true; me = { id: 'demo', name: 'Demonstração' }; await (await import('./demo.js')).seed(api); return loadAll() }
-  try { const { data } = await client.auth.getSession(); if (data?.session) return enter() } catch { }
-  $('auth').hidden = false; $('aemail').focus();
+  if (DEMO) { $('auth').hidden = true; me = { id: 'demo', name: 'Demonstração' }; await (await import('./demo.js')).seed(api); await loadAll(); return splashOff() }
+  try { const { data } = await client.auth.getSession(); if (data?.session) { $('auth').hidden = true; await Promise.race([enter(), new Promise(r => setTimeout(r, 3500))]); return splashOff() } } catch { }
+  await splashOff(); $('auth').hidden = false; $('aemail').focus();
 })();

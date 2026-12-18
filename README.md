@@ -21,6 +21,17 @@ Instale as dependências com `npm install`. Os modos **Fundo liso** e **Sem reco
 
 **Licença:** `@imgly/background-removal` é distribuído sob AGPL. Antes de usar o Outfit comercialmente ou distribuir versões modificadas, confira as obrigações da licença e as condições aplicáveis ao seu projeto.
 
+## Instalar no celular e usar offline
+
+O app é um PWA: no celular, "Adicionar à tela inicial" instala o Outfit (o manifest e os ícones vêm do PR da logo). O service worker (`public/sw.js`) guarda a página, o JS, o CSS e as fontes. A última cópia do guarda-roupa fica no IndexedDB do aparelho, por conta, e é apagada ao sair. Sem internet, o app abre essa cópia só para leitura; ao voltar a conexão, recarrega do banco.
+
+O service worker só é registrado no build (`npm run build && npm run preview`), não no `npm run dev`.
+
+## Segurança
+
+- Cada tabela (`pieces`, `looks`, `wears`, `plans`) tem RLS ligado com a política `user_id = auth.user_id()` para o papel `authenticated`, e o papel `anonymous` não tem acesso. `user_id` é preenchido pelo próprio banco.
+- "Esqueci minha senha" manda um link pelo Neon Auth; o link volta para o site com `?token=` e abre a tela de senha nova. O endereço precisa estar nas origens confiáveis do Neon Auth.
+
 ## Tecnologias
 
 - Vite e JavaScript

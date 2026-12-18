@@ -3,12 +3,27 @@
 <title>Outfit</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0a0a0a">
+<meta name="description" content="Monte looks com fotos das suas roupas: setas para trocar cada peça, recorte de fundo com IA, looks salvos e planejador da semana.">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="manifest" href="/manifest.webmanifest">
+<meta property="og:title" content="Outfit"><meta property="og:description" content="Monte looks com fotos das suas roupas."><meta property="og:image" content="/og-image.png"><meta name="twitter:card" content="summary_large_image">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="/src/style.css">
 </head><body>
-<div id="auth"><form id="af" novalidate>
- <div class="ahead"><h1 class="logo">Outfit</h1><p class="sub" id="asub">Entre para ver seu guarda-roupa.</p></div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<path id="lg-str" d="M0 -150C-6 -190 6 -225 0 -262" fill="none" style="stroke:var(--str,#f4f1ec)" stroke-width="10" stroke-linecap="round"/>
+<path id="lg-tag" d="M-60 -220H60Q75 -220 85 -208L140 -146Q150 -135 150 -120V195Q150 220 125 220H-125Q-150 220 -150 195V-120Q-150 -135 -140 -146L-85 -208Q-75 -220 -60 -220Z M20 -150A20 20 0 1 0 -20 -150A20 20 0 1 0 20 -150Z M-21.1 150.7Q-44.5 150.7 -58.15 131.5Q-71.8 112.3 -71.8 75.1Q-71.8 52.9 -66.7 31.6Q-61.6 10.3 -52.6 -8.15Q-43.6 -26.6 -31.75 -40.85Q-19.9 -55.1 -6.25 -63.05Q7.4 -71 21.8 -71Q45.2 -71 58.85 -51.95Q72.5 -32.9 72.5 4.6Q72.5 26.8 67.4 48.1Q62.3 69.4 53.3 87.85Q44.3 106.3 32.45 120.55Q20.6 134.8 6.95 142.75Q-6.7 150.7 -21.1 150.7ZM-21.7 142.9Q-10.6 142.9 0.05 134.05Q10.7 125.2 20.15 109.75Q29.6 94.3 36.8 74.05Q44 53.8 48.05 31Q52.1 8.2 52.1 -15.2Q52.1 -63.2 22.4 -63.2Q11.3 -63.2 0.65 -54.35Q-10 -45.5 -19.45 -30.05Q-28.9 -14.6 -36.1 5.65Q-43.3 25.9 -47.35 48.7Q-51.4 71.5 -51.4 94.9Q-51.4 142.9 -21.7 142.9Z" style="fill:var(--tag,#d8c3a0)" fill-rule="evenodd"/>
+<path id="lg-0" d="M295.9 2.7Q280.6 2.7 268.45 -7.65Q256.3 -18 249.1 -36Q241.9 -54 241.9 -76.2Q241.9 -98.4 249.1 -116.1Q256.3 -133.8 268.6 -144.3Q280.9 -154.8 295.9 -154.8Q311.2 -154.8 323.35 -144.3Q335.5 -133.8 342.7 -116.1Q349.9 -98.4 349.9 -76.2Q349.9 -54 342.85 -36Q335.8 -18 323.5 -7.65Q311.2 2.7 295.9 2.7ZM295.9 -4.8Q327.1 -4.8 327.1 -76.2Q327.1 -147.3 295.9 -147.3Q264.7 -147.3 264.7 -76.2Q264.7 -4.8 295.9 -4.8Z"/>
+<path id="lg-1" d="M408.7 2.7Q401.2 2.7 394.3 -0.6Q387.4 -3.9 382.9 -11.1Q378.4 -18.3 378.4 -30.3V-134.7Q378.4 -140.1 376.75 -142.2Q375.1 -144.3 370.9 -144.6L365.8 -145.2Q360.7 -145.8 360.7 -149.1Q360.7 -153 366.4 -153H394.3Q398.8 -153 398.8 -148.5V-36.6Q398.8 -22.8 404.05 -16.95Q409.3 -11.1 418.6 -11.1Q427.9 -11.1 435.1 -16.35Q442.3 -21.6 446.65 -30.45Q451 -39.3 451 -49.8V-134.7Q451 -140.1 449.35 -142.2Q447.7 -144.3 443.5 -144.6L438.4 -145.2Q433.3 -145.8 433.3 -149.1Q433.3 -153 439 -153H466.9Q471.4 -153 471.4 -148.5V-32.1Q471.4 -26.7 473.05 -24.75Q474.7 -22.8 478.9 -22.2L485.2 -21.3Q489.1 -21 489.1 -18.3Q489.1 -15.6 484.3 -14.7Q475 -13.5 469.45 -9.9Q463.9 -6.3 459.7 -1.2Q457 1.5 455.2 1.5Q452.5 1.5 452.5 -2.1V-15.9Q452.5 -18.3 450.85 -18.75Q449.2 -19.2 447.4 -17.4Q436.3 -6.3 427.75 -1.8Q419.2 2.7 408.7 2.7Z"/>
+<path id="lg-2" d="M537.7 2.7Q527.2 2.7 520.45 -4.65Q513.7 -12 513.7 -28.8V-141Q513.7 -144.6 510.1 -144.6H501.4Q496.6 -144.6 496.6 -148.2Q496.6 -150.6 499.3 -152.4Q509.2 -159.3 515.2 -167.25Q521.2 -175.2 525.7 -189Q527.8 -195.3 530.8 -195.3Q534.1 -195.3 534.1 -190.5V-157.2Q534.1 -153 538.3 -153H557.8Q562.6 -153 562.6 -148.8Q562.6 -144.6 557.8 -144.6H538.3Q534.1 -144.6 534.1 -140.4V-28.5Q534.1 -21.9 536.2 -18.15Q538.3 -14.4 544 -14.4Q550.3 -14.4 554.35 -20.7Q558.4 -27 559.6 -41.1Q560.2 -45.3 563.5 -45.3Q567.1 -45.3 567.1 -40.8Q566.2 -17.7 557.65 -7.5Q549.1 2.7 537.7 2.7Z"/>
+<path id="lg-3" d="M596.8 -20.1V-137.4Q596.8 -144.6 589.6 -144.6H582.7Q579.1 -144.6 579.1 -147.6Q579.1 -150.6 582.7 -150.9Q596.8 -152.4 596.8 -163.2V-165Q596.8 -180.6 601.45 -194.1Q606.1 -207.6 614.95 -216Q623.8 -224.4 636.7 -224.4Q648.7 -224.4 656.8 -217.5Q664.9 -210.6 664.9 -201Q664.9 -195.3 662.05 -192.45Q659.2 -189.6 654.4 -189.6Q648.4 -189.6 645.85 -193.5Q643.3 -197.4 641.8 -202.35Q640.3 -207.3 638.05 -211.2Q635.8 -215.1 630.1 -215.1Q624.1 -215.1 620.65 -208.35Q617.2 -201.6 617.2 -183V-156.6Q617.2 -153 620.8 -153H646.6Q651.1 -153 651.1 -148.8Q651.1 -144.6 646.6 -144.6H620.8Q617.2 -144.6 617.2 -141V-20.1Q617.2 -13.8 619.15 -11.4Q621.1 -9 627.4 -8.4L643.3 -6.9Q646.6 -6.3 646.6 -3.6Q646.6 0 642.1 0H579.7Q575.2 0 575.2 -3.3Q575.2 -6.6 579.1 -6.9L586.6 -7.5Q592.9 -8.1 594.85 -10.95Q596.8 -13.8 596.8 -20.1Z"/>
+<path id="lg-4" d="M691.9 -181.5Q685.6 -181.5 681.25 -186Q676.9 -190.5 676.9 -197.4Q676.9 -204.3 681.25 -208.65Q685.6 -213 691.9 -213Q698.2 -213 702.4 -208.65Q706.6 -204.3 706.6 -197.4Q706.6 -190.5 702.4 -186Q698.2 -181.5 691.9 -181.5ZM666.7 0Q662.2 0 662.2 -3.3Q662.2 -6 666.1 -6.9L669.7 -7.5Q677.2 -8.7 679.3 -11.25Q681.4 -13.8 681.4 -20.1V-120.9Q681.4 -126.3 679.75 -128.25Q678.1 -130.2 673.9 -130.8L667.6 -131.7Q663.7 -132 663.7 -135Q663.7 -137.4 668.5 -138.3Q677.8 -139.8 683.5 -143.1Q689.2 -146.4 694.6 -151.2Q697.3 -153.9 699.1 -153.9Q701.8 -153.9 701.8 -150.3V-20.1Q701.8 -13.8 703.6 -11.1Q705.4 -8.4 710.5 -7.8L718 -6.9Q721.3 -6.3 721.3 -3.6Q721.3 0 716.8 0Z"/>
+<path id="lg-5" d="M768.7 2.7Q758.2 2.7 751.45 -4.65Q744.7 -12 744.7 -28.8V-141Q744.7 -144.6 741.1 -144.6H732.4Q727.6 -144.6 727.6 -148.2Q727.6 -150.6 730.3 -152.4Q740.2 -159.3 746.2 -167.25Q752.2 -175.2 756.7 -189Q758.8 -195.3 761.8 -195.3Q765.1 -195.3 765.1 -190.5V-157.2Q765.1 -153 769.3 -153H788.8Q793.6 -153 793.6 -148.8Q793.6 -144.6 788.8 -144.6H769.3Q765.1 -144.6 765.1 -140.4V-28.5Q765.1 -21.9 767.2 -18.15Q769.3 -14.4 775 -14.4Q781.3 -14.4 785.35 -20.7Q789.4 -27 790.6 -41.1Q791.2 -45.3 794.5 -45.3Q798.1 -45.3 798.1 -40.8Q797.2 -17.7 788.65 -7.5Q780.1 2.7 768.7 2.7Z"/>
+</defs></svg>
+<div id="splash" aria-hidden="true"><svg class="wm big" viewBox="-5 -300 822.3 330" role="img" aria-label="Outfit"><g transform="translate(105 -118) scale(0.6) rotate(-8)"><g class="sw"><use href="#lg-str"/><use href="#lg-tag"/></g></g><use class="lt" href="#lg-0" style="--i:0"/><use class="lt" href="#lg-1" style="--i:1"/><use class="lt" href="#lg-2" style="--i:2"/><use class="lt" href="#lg-3" style="--i:3"/><use class="lt" href="#lg-4" style="--i:4"/><use class="lt" href="#lg-5" style="--i:5"/></svg></div>
+<div id="auth" hidden><form id="af" novalidate>
+ <div class="ahead"><h1 class="logo"><svg class="wm" viewBox="-5 -300 822.3 330" role="img" aria-label="Outfit"><g transform="translate(105 -118) scale(0.6) rotate(-8)"><g class="sw"><use href="#lg-str"/><use href="#lg-tag"/></g></g><use class="lt" href="#lg-0" style="--i:0"/><use class="lt" href="#lg-1" style="--i:1"/><use class="lt" href="#lg-2" style="--i:2"/><use class="lt" href="#lg-3" style="--i:3"/><use class="lt" href="#lg-4" style="--i:4"/><use class="lt" href="#lg-5" style="--i:5"/></svg></h1><p class="sub" id="asub">Entre para ver seu guarda-roupa.</p></div>
  <div class="signup two" hidden><label>Nome:<input id="afirst" autocomplete="given-name" maxlength="40"></label><label>Sobrenome:<input id="alast" autocomplete="family-name" maxlength="60"></label></div>
  <label class="signup user" hidden>Nome de usuário:<input id="auser" autocomplete="username" maxlength="30" autocapitalize="none" spellcheck="false"></label>
  <label>E-mail<input id="aemail" type="email" autocomplete="email" required></label>
@@ -17,12 +32,22 @@
  <p class="err" id="aerr" role="alert"></p>
  <button class="solid" id="ago">Entrar</button>
  <button type="button" class="link" id="aswap">Criar conta</button>
+ <button type="button" class="link" id="aforgot">Esqueci minha senha</button>
+ <p class="ok" id="aok" role="status"></p>
+</form>
+<form id="rf" hidden novalidate>
+ <div class="ahead"><h2>Nova senha</h2><p class="sub">Escolha uma senha nova para a sua conta.</p></div>
+ <label>Nova senha<input id="rpass" type="password" autocomplete="new-password" minlength="8" required></label>
+ <label>Confirmar nova senha<input id="rpass2" type="password" autocomplete="new-password" minlength="8" required></label>
+ <p class="err" id="rerr" role="alert"></p>
+ <button class="solid" id="rgo">Salvar nova senha</button>
+ <button type="button" class="link" id="rback">Voltar para o login</button>
 </form></div>
 
 <div class="app">
 <header class="top">
- <div class="brand"><span class="logo">Outfit</span></div>
- <nav id="nav" aria-label="Telas">
+ <a class="brand" href="#montar" aria-label="Outfit, ir para Montar"><span class="logo"><svg class="wm" viewBox="-5 -300 822.3 330" aria-hidden="true"><g transform="translate(105 -118) scale(0.6) rotate(-8)"><g class="sw"><use href="#lg-str"/><use href="#lg-tag"/></g></g><use class="lt" href="#lg-0" style="--i:0"/><use class="lt" href="#lg-1" style="--i:1"/><use class="lt" href="#lg-2" style="--i:2"/><use class="lt" href="#lg-3" style="--i:3"/><use class="lt" href="#lg-4" style="--i:4"/><use class="lt" href="#lg-5" style="--i:5"/></svg></span></a>
+ <nav id="nav" aria-label="Telas"><span id="navpill" aria-hidden="true"></span>
   <button data-v="montar" aria-current="page"><svg viewBox="0 0 24 24"><path d="M8 3l4 2 4-2 5 3-2 5-3-1v11H8V10l-3 1-2-5z"/></svg><span>Montar</span></button>
   <button data-v="roupas"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM12 4v16M9 11v2M15 11v2"/></svg><span>Guarda-roupa</span></button>
   <button data-v="looks"><svg viewBox="0 0 24 24"><path d="M5 3h14v18l-7-4-7 4z"/></svg><span>Looks</span></button>
@@ -40,7 +65,7 @@
  </div>
  <div id="guide-m" class="banner guide-m" hidden></div>
  <div id="editing" class="banner" hidden></div>
- <div id="stage" aria-label="Look atual"><div class="floor"></div></div>
+ <div id="stage" role="group" aria-label="Look atual"><div class="floor"></div></div>
  <div class="bar dock">
   <button id="undo" aria-label="Desfazer" title="Desfazer (Ctrl+Z)">↶</button><button id="redo" aria-label="Refazer" title="Refazer (Ctrl+Shift+Z)">↷</button>
   <button id="shuffle">Sortear</button><button id="daily">Look do dia</button>
@@ -79,10 +104,11 @@
 </section>
 
 <section id="v-perfil" class="view" hidden>
- <div class="phead">
-  <div class="pmain"><div class="head"><h2>Números</h2></div><div id="kpis"></div></div>
+ <div class="me">
   <label class="avatar" title="Trocar foto de perfil"><span id="avatar"></span><input id="avfile" type="file" accept="image/*" aria-label="Trocar foto de perfil"></label>
+  <div class="who"><b id="pname2"></b><span id="pmail" class="mute" hidden></span><label class="link">Trocar foto<input type="file" accept="image/*" data-av aria-label="Trocar foto de perfil"></label></div>
  </div>
+ <div class="head"><h2>Números</h2></div><div id="kpis"></div>
  <div id="stats"></div>
  <button id="logout2" class="exit" aria-label="Sair da conta" title="Sair"><svg viewBox="0 0 24 24"><path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9"/></svg></button>
 </section>
