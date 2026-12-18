@@ -128,19 +128,23 @@ function matchWith(p) {
 const chev = d => `<svg viewBox="0 0 30 46" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="${d ? 'M4 4L26 23 4 42' : 'M26 4L4 23 26 42'}"/></svg>`;
 const lockSvg = on => `<svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="${on ? 'M8 11V7a4 4 0 0 1 8 0v4' : 'M8 11V7a4 4 0 0 1 7.5-2'}"/></svg>`;
 const lockBtn = (r, label) => `<button class="lock" data-a="lock" data-r="${r}" aria-pressed="${!!locks[r]}" aria-label="${locks[r] ? 'Destravar' : 'Travar'} ${label} no sorteio">${lockSvg(locks[r])}</button>`;
+// altura relativa de cada linha do montador; linhas novas (casaco, boné…) entram com o peso padrão
+const WEIGHT = { cima: 31, baixo: 45, pes: 16 };
 function renderMontar() {
-  const o = now(), st = $('stage'); st.querySelectorAll('.row,.acc').forEach(e => e.remove());
+  const o = now(), st = $('stage'), dress = isDress(o.cima); st.querySelectorAll('.row,.acc').forEach(e => e.remove());
   st.insertAdjacentHTML('beforeend', ROWS.map(([r, label]) => {
-    const p = o[r], l = rowList(r), n = l.length, hide = r === 'baixo' && isDress(o.cima);
+    const p = o[r], l = rowList(r), n = l.length, hide = r === 'baixo' && dress;
     const [act, empty] = !ready ? ['', 'Carregando…'] : n ? ['step" data-d="1', 'Escolher ' + label.toLowerCase()] : list(r).length ? ['clearf', 'Nenhuma peça para esse filtro · limpar filtros'] : ['addp', 'Adicionar ' + label.toLowerCase()];
     const off = n < (p ? 2 : 1) ? ' disabled' : '';
-    return `<div class="row ${r}" data-r="${r}"${hide ? ' style="visibility:hidden"' : ''}>` +
+    return `<div class="row ${r}" data-r="${r}"${hide ? ' hidden' : ''}>` +
       `<button class="ar" data-a="step" data-r="${r}" data-d="-1" aria-label="${label}: anterior"${off}>${chev(0)}</button>` +
-      `<div class="pic" data-r="${r}">${p ? `<div class="fit ${dir[r] || ''}">${pic(p)}</div>${lockBtn(r, label.toLowerCase())}<span class="tag">${esc(p.name)} · ${l.indexOf(p) + 1}/${n}</span>` : `<button class="ghost" data-a="${act}" data-r="${r}"${ready ? '' : ' disabled'}>${empty}</button>`}</div>` +
+      `<div class="pic" data-r="${r}">${p ? `<div class="fit ${dir[r] || ''}">${pic(p)}</div>${lockBtn(r, label.toLowerCase())}<span class="tag" title="${esc(p.name)}"><span>${esc(p.name)}</span>${n > 1 ? `<em>${l.indexOf(p) + 1}/${n}</em>` : ''}</span>` : `<button class="ghost" data-a="${act}" data-r="${r}"${ready ? '' : ' disabled'}>${empty}</button>`}</div>` +
       `<button class="ar" data-a="step" data-r="${r}" data-d="1" aria-label="${label}: próxima"${off}>${chev(1)}</button></div>`;
   }).join(''));
   if (accs().length) st.insertAdjacentHTML('beforeend', `<div class="acc"><button class="slot${o.acess ? ' on' : ''}" data-a="acc" aria-label="Acessório: ${o.acess ? esc(o.acess.name) : 'nenhum'}. Toque para trocar">${o.acess ? pic(o.acess) : '+ acessório'}</button>${o.acess ? lockBtn('acess', 'acessório') : ''}</div>`);
-  if (isDress(o.cima)) st.querySelector('.row.cima').style.gridRow = '1 / span 2';
+  // as linhas dividem a altura disponível: com mais peças, cada uma encolhe em vez de vazar da tela
+  st.style.gridTemplateRows = ROWS.filter(([r]) => !(r === 'baixo' && dress)).map(([r]) => `minmax(0,${(WEIGHT[r] || 24) + (r === 'cima' && dress ? WEIGHT.baixo : 0)}fr)`).join(' ');
+  fitStage();
   dir = {}; ls.set('of-sel', cur);
   const any = D.pieces.length;
   for (const id of ['shuffle', 'daily', 'savebtn', 'wore', 'share']) $(id).disabled = !any;
@@ -153,6 +157,14 @@ function step(r, d) {
   const n = i < 0 ? l[0] : l[(i + d + l.length) % l.length];
   setCur({ ...cur, [r]: n.id }, { [r]: d > 0 ? 'in-r' : 'in-l' }); $('stage').querySelector(`.ar[data-r="${r}"][data-d="${d}"]`)?.focus();
 }
+// o palco ocupa a altura que sobra entre o topo e os botões, para o look inteiro caber na tela sem rolar
+function fitStage() {
+  const st = $('stage'), dock = document.querySelector('#v-montar .dock'); if (view !== 'montar' || !st.offsetParent) return;
+  const m = getComputedStyle(dock), hint = document.querySelector('#v-montar .hint'), nav = parseFloat(getComputedStyle(document.querySelector('.app')).paddingBottom) || 0;
+  const below = dock.offsetHeight + parseFloat(m.marginTop) + parseFloat(m.marginBottom) + (hint.offsetParent ? hint.offsetHeight + 10 : 0) + nav + 28;
+  st.style.height = Math.round(Math.max(260, Math.min(820, innerHeight - (st.getBoundingClientRect().top + scrollY) - below))) + 'px';
+}
+addEventListener('resize', fitStage);
 function setFilter(k, v) {
   F[k] = v; document.querySelectorAll('#fclim [data-c]').forEach(b => b.setAttribute('aria-pressed', b.dataset.c === F.clim)); $('focc').value = F.occ; renderMontar();
 }
@@ -181,7 +193,8 @@ function renderRoupas() {
     `<div class="row2"><button data-a="match" data-id="${p.id}">Combinar</button><button data-a="edit" data-id="${p.id}">Editar</button></div></div>` };
   $('rgrid').innerHTML = !D.pieces.length ? '<p class="empty">Nenhuma peça ainda. Toque em “+ Peça” e fotografe suas roupas em qualquer lugar: a IA recorta o fundo.</p>' :
     !ps.length ? '<p class="empty">Nenhuma peça com esses filtros.</p>' :
-    Object.keys(GROUP).map(k => { const l = ps.filter(p => p.kind === k); return l.length ? `<p class="sec">${GROUP[k]} · ${l.length}</p><div class="grid">${l.map(card).join('')}</div>` : '' }).join('');
+    // uma grade só, na ordem das categorias: assim as linhas enchem a largura mesmo com poucas peças por grupo
+    `<div class="grid">${Object.keys(GROUP).flatMap(k => ps.filter(p => p.kind === k)).map(card).join('')}</div>`;
 }
 
 function renderLooks() {
@@ -458,8 +471,10 @@ const avatarSvg = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" c
 function renderAvatar() {
   const src = ls.get(avKey(), null);
   $('avatar').innerHTML = typeof src === 'string' && IMG.test(src) ? `<img src="${src}" alt="Sua foto de perfil">` : avatarSvg;
+  const name = me?.name || me?.email?.split('@')[0] || 'Você';
+  $('pname2').textContent = name; $('pmail').textContent = me?.email || ''; $('pmail').hidden = !me?.email;
 }
-$('avfile').onchange = async e => {
+const onAvatar = async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
   try {
     const b = await createImageBitmap(f), n = 320, k = Math.min(b.width, b.height), c = document.createElement('canvas'); c.width = c.height = n;
@@ -467,6 +482,7 @@ $('avfile').onchange = async e => {
     ls.set(avKey(), c.toDataURL('image/jpeg', .85)); renderAvatar(); toast('Foto de perfil atualizada');
   } catch { toast('Não consegui abrir essa imagem. Tente JPG, PNG ou WEBP.') }
 };
+$('avfile').onchange = onAvatar; document.querySelector('[data-av]').onchange = onAvatar;
 
 show(location.hash.slice(1)); authMode();
 (async () => {
