@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<title>Outfit</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0a0a0a">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="/src/style.css">
+</head><body>
+<div id="auth"><form id="af" novalidate>
+ <h1 class="logo">Outfit</h1><p class="sub" id="asub">Entre para ver seu guarda-roupa.</p>
+ <label>E-mail<input id="aemail" type="email" autocomplete="email" required></label>
+ <label>Senha<input id="apass" type="password" autocomplete="current-password" minlength="8" required></label>
+ <p class="err" id="aerr" role="alert"></p>
+ <button class="solid" id="ago">Entrar</button>
+ <button type="button" class="link" id="aswap">Ainda não tem conta? Criar conta</button>
+</form></div>
+
+<div class="app">
+<header class="top">
+ <div class="brand"><span class="logo">Outfit</span><span id="status" role="status">abrindo…</span></div>
+ <nav id="nav" aria-label="Telas">
+  <button data-v="montar" aria-current="page"><svg viewBox="0 0 24 24"><path d="M8 3l4 2 4-2 5 3-2 5-3-1v11H8V10l-3 1-2-5z"/></svg><span>Montar</span></button>
+  <button data-v="roupas"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM12 4v16M9 11v2M15 11v2"/></svg><span>Guarda-roupa</span></button>
+  <button data-v="looks"><svg viewBox="0 0 24 24"><path d="M5 3h14v18l-7-4-7 4z"/></svg><span>Looks</span></button>
+  <button data-v="semana"><svg viewBox="0 0 24 24"><path d="M4 5h16v15H4zM4 9h16M8 3v4M16 3v4"/></svg><span>Semana</span></button>
+  <button data-v="stats"><svg viewBox="0 0 24 24"><path d="M5 20V10M12 20V4M19 20v-7"/></svg><span>Números</span></button>
+ </nav>
+ <div class="acts"><button class="solid" id="add">+ Peça</button><button id="logout" class="quiet">Sair</button></div>
+</header>
+
+<main>
+<section id="v-montar" class="view">
+ <div class="bar">
+  <div class="seg" id="fclim" role="group" aria-label="Clima"><button data-c="Qualquer" aria-pressed="true">Qualquer clima</button><button data-c="Calor" aria-pressed="false">Calor</button><button data-c="Frio" aria-pressed="false">Frio</button></div>
+  <select id="focc" aria-label="Ocasião"><option value="">Qualquer ocasião</option></select>
+  <button id="weather" class="quiet" title="Usa sua localização só para ver a temperatura agora">Clima de hoje</button>
+ </div>
+ <div id="editing" class="banner" hidden></div>
+ <div id="stage" aria-label="Look atual"><div class="floor"></div></div>
+ <div class="bar dock">
+  <button id="undo" aria-label="Desfazer" title="Desfazer (Ctrl+Z)">↶</button><button id="redo" aria-label="Refazer" title="Refazer (Ctrl+Shift+Z)">↷</button>
+  <button id="shuffle">Sortear</button><button id="daily">Look do dia</button>
+  <button id="savebtn" class="solid">Salvar look</button><button id="wore">Usei hoje</button><button id="share">Compartilhar</button>
+ </div>
+ <p class="hint">Setas trocam a peça. O cadeado segura a peça no sorteio. No teclado: ↑ ↓ escolhem a linha, ← → trocam.</p>
+</section>
+
+<section id="v-roupas" class="view" hidden>
+ <div class="head"><h2>Guarda-roupa</h2><p id="rcount" class="mute"></p></div>
+ <div class="bar wrap">
+  <input id="q" type="search" placeholder="Buscar pelo nome" aria-label="Buscar peça">
+  <select id="fcat" aria-label="Categoria"><option value="">Todas as categorias</option></select>
+  <select id="fcol" aria-label="Cor"><option value="">Todas as cores</option></select>
+  <select id="frclim" aria-label="Clima"><option value="">Todo clima</option><option>Calor</option><option>Frio</option><option>Qualquer</option></select>
+  <select id="frocc" aria-label="Ocasião"><option value="">Toda ocasião</option></select>
+  <button id="ffav" aria-pressed="false">★ Favoritas</button>
+ </div>
+ <div id="rgrid"></div>
+</section>
+
+<section id="v-looks" class="view" hidden>
+ <div class="head"><h2>Looks</h2><p id="lcount" class="mute"></p></div>
+ <div class="bar wrap"><div class="seg" id="locc" role="group" aria-label="Ocasião"></div><button id="lfav" aria-pressed="false">★ Favoritos</button></div>
+ <div id="lgrid" class="gallery"></div>
+</section>
+
+<section id="v-semana" class="view" hidden>
+ <div class="head"><h2>Semana</h2><p class="mute">Planeje o look de cada dia. No dia, o “Look do dia” usa o que estiver planejado.</p></div>
+ <div id="week" class="week"></div>
+</section>
+
+<section id="v-stats" class="view" hidden>
+ <div class="head"><h2>Números</h2><p class="mute">Seu guarda-roupa em resumo.</p></div>
+ <div id="stats"></div>
+</section>
+</main>
+</div>
+
+<dialog id="dlg" aria-labelledby="dt"><form id="pf"><h2 id="dt">Nova peça</h2>
+<div id="prev"></div>
+<div class="two"><label class="filebtn">Tirar foto<input id="cam" type="file" accept="image/*" capture="environment"></label>
+<label class="filebtn">Da galeria<input id="photo" type="file" accept="image/*" multiple></label></div>
+<div id="bgrow" hidden><div class="seg" id="cutmode" role="group" aria-label="Recorte">
+ <button type="button" data-m="ia" aria-pressed="true">Recorte com IA (alta precisão)</button><button type="button" data-m="liso" aria-pressed="false">Fundo liso</button><button type="button" data-m="nada" aria-pressed="false">Sem recorte</button></div>
+<label id="tolrow" style="margin-top:10px">Borda (mais justa ← → mais solta)<input id="tol" type="range" min="0" max="100" value="50"></label></div>
+<p id="many" class="mute" hidden></p>
+<label>Nome<input id="pname" maxlength="60" placeholder="Ex.: Camiseta preta oversized"></label>
+<div class="two"><label>Categoria<select id="pcat"></select></label>
+<label>Cor<span class="colorpick"><i id="pswatch"></i><select id="pcol"></select></span></label></div>
+<div class="two"><label>Clima<select id="pclim"><option>Qualquer</option><option>Calor</option><option>Frio</option></select></label>
+<label class="ck" style="align-self:end"><input id="pfav" type="checkbox">★ Favorita</label></div>
+<fieldset><legend>Ocasiões</legend><div class="chips" id="pocc"></div></fieldset>
+<div class="acts"><button class="solid" id="psave">Salvar</button><button type="button" id="pcancel">Cancelar</button><button type="button" id="pdel" class="danger">Apagar peça</button></div></form></dialog>
+
+<dialog id="sd" aria-labelledby="st2"><form id="sf"><h2 id="st2">Salvar look</h2>
+<label>Nome do look<input id="lookname" maxlength="60" placeholder="Ex.: Preto total"></label>
+<div class="two"><label>Ocasião<select id="lookocc"></select></label><label class="ck" style="align-self:end"><input id="lookfav" type="checkbox">★ Favorito</label></div>
+<div class="acts"><button class="solid" id="lsave">Salvar</button><button type="button" id="scancel">Cancelar</button></div></form></dialog>
+
+<dialog id="pickd" aria-labelledby="pt"><div class="stack"><h2 id="pt">Escolher look</h2><div id="picklist" class="picklist"></div><button id="pickclose">Fechar</button></div></dialog>
+<div id="toast" role="status" hidden></div>
+<script type="module" src="/src/main.js"></script>
+</body></html>
