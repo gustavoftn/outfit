@@ -73,6 +73,7 @@ const isDress = p => p?.kind === 'unica';
 const EMPTY = () => Object.fromEntries(SLOTS.map(s => [s, null]));
 // looks antigos guardavam o relógio em "acess": cada peça volta para o lugar da sua categoria
 const normItems = items => { const n = {}; for (const id of Object.values(items || {})) { const s = slotOf(find(id)); if (s && !(s in n)) n[s] = id } return n };
+const sameItems = (a, b) => { const x = normItems(a), y = normItems(b); return SLOTS.every(k => (x[k] ?? null) === (y[k] ?? null)) };
 const loadItems = items => ({ ...EMPTY(), ...normItems(items) });
 
 // ---------- utilidades ----------
@@ -95,7 +96,12 @@ function ago(day) {
   return n <= 0 ? 'hoje' : n === 1 ? 'ontem' : n < 30 ? `há ${n} dias` : shortDate(day);
 }
 const hasPhoto = p => IMG.test(p?.img || '');
-let tm; const toast = t => { $('toast').textContent = t; $('toast').hidden = false; clearTimeout(tm); tm = setTimeout(() => $('toast').hidden = true, 3800) };
+let tm; const toast = t => {
+  const el = $('toast'); el.textContent = t; el.classList.remove('out'); el.hidden = false; el.style.animation = 'none'; el.offsetWidth; el.style.animation = '';
+  clearTimeout(tm); tm = setTimeout(() => { el.classList.add('out'); tm = setTimeout(() => el.hidden = true, 220) }, 3800);
+};
+// animações: repete uma classe de animação num elemento
+const bump = (el, c = 'pop') => { if (!el) return; el.classList.remove(c); el.offsetWidth; el.classList.add(c); el.addEventListener('animationend', () => el.classList.remove(c), { once: true }) };
 const sure = b => { if (b.dataset.ok) return true; b.dataset.ok = 1; const t = b.textContent; b.textContent = 'Apagar mesmo?'; setTimeout(() => { delete b.dataset.ok; b.textContent = t }, 3000); return false };
 const opts = (list, sel) => list.map(v => `<option${v === sel ? ' selected' : ''}>${esc(v)}</option>`).join('');
 const mulberry = a => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 };
@@ -131,6 +137,30 @@ const scoreLabel = s => s >= .85 ? 'ótima' : s >= .65 ? 'boa' : s >= .45 ? 'ok'
 function setCur(n, dirs) { hist.push({ ...cur }); if (hist.length > 60) hist.shift(); fut = []; cur = n; dir = dirs || {}; renderMontar() }
 function undo() { if (!hist.length) return; fut.push({ ...cur }); cur = hist.pop(); for (const [r] of ROWS) dir[r] = 'in-l'; renderMontar() }
 function redo() { if (!fut.length) return; hist.push({ ...cur }); cur = fut.pop(); for (const [r] of ROWS) dir[r] = 'in-r'; renderMontar() }
+
+// ---------- guia para quem está começando ----------
+// Com 3 partes de cima, 2 de baixo e 1 calçado o sorteio já tem 6 combinações para variar.
+const GOALS = [['cima', 3, 'peças de cima', 'camisetas, camisas, moletons'], ['baixo', 2, 'peças de baixo', 'calças, bermudas, saias'], ['pes', 1, 'calçado', 'tênis, bota, sapato']];
+function combos() {
+  const n = k => active().filter(p => groupOf(p) === k).length, outfits = n('cima') * n('baixo') + n('unica');
+  return outfits * Math.max(n('pes'), 1) * (outfits ? 1 : 0);
+}
+const guideLeft = () => GOALS.map(([r, goal, label, ex]) => ({ r, goal, label, ex, have: list(r).length })).filter(g => g.have < g.goal);
+const guideOn = () => ready && guideLeft().length > 0 && !ls.get('of-guide-off', false);
+function guideHtml(compact) {
+  const all = GOALS.map(([r, goal, label, ex]) => ({ r, goal, label, ex, have: Math.min(list(r).length, goal) }));
+  const done = all.reduce((a, g) => a + g.have, 0), total = all.reduce((a, g) => a + g.goal, 0), left = guideLeft();
+  if (compact) {
+    const miss = left.map(g => `${g.goal - g.have} ${g.goal - g.have === 1 ? g.label.replace('peças', 'peça') : g.label}`).join(', ').replace(/, ([^,]*)$/, ' e $1');
+    return `<span>Falta${left.length === 1 && left[0].goal - left[0].have === 1 ? '' : 'm'} ${miss} para o sorteio variar de verdade.</span><span class="acts"><button class="solid" data-a="addp" data-r="${left[0].r}">+ Adicionar</button><button data-a="guide">Ver guia</button></span>`;
+  }
+  return `<div class="gtop"><div><h3>Monte seu guarda-roupa básico</h3><p class="mute">Adicione pelo menos 3 peças de cima, 2 de baixo e 1 calçado. Com isso o app já monta ${fmt(6)} looks diferentes${combos() ? ` (hoje: ${pl(combos(), 'combinação', 'combinações')})` : ''}.</p></div>` +
+    `<button class="quiet" data-a="guideoff">Esconder</button></div>` +
+    `<div class="gbar" role="progressbar" aria-label="Progresso do guarda-roupa básico" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${done}"><i style="width:${done / total * 100}%"></i></div>` +
+    `<ol class="gsteps">${all.map(g => `<li class="${g.have >= g.goal ? 'ok' : ''}"><span class="gck" aria-hidden="true">${g.have >= g.goal ? '✓' : ''}</span><span><b>${g.goal} ${g.label}</b><small>${g.ex}</small></span><em>${g.have}/${g.goal}</em>` +
+      (g.have >= g.goal ? '' : `<button data-a="addp" data-r="${g.r}">+ Adicionar</button>`) + '</li>').join('')}</ol>` +
+    `<p class="mute gtip">Dica: em “Galeria” você pode escolher várias fotos de uma vez. Cada foto vira uma peça.</p>`;
+}
 
 // ---------- sugestões (regras de cor e estampa, clima, ocasião e uso recente) ----------
 // opt.clim/opt.occ trocam os filtros da tela (a semana usa o clima previsto de cada dia);
@@ -201,7 +231,9 @@ function renderMontar() {
   }).join(''));
   const ex = EXTRAS.filter(([s]) => list(s).length);
   if (ex.length) st.insertAdjacentHTML('beforeend', `<div class="acc${ex.length > 3 ? ' many' : ''}">${ex.map(([s, label]) => `<div class="sl"><button class="slot${o[s] ? ' on' : ''}" data-a="acc" data-r="${s}" title="${label}" aria-label="${label}: ${o[s] ? esc(o[s].name) : 'nenhum'}. Toque para trocar">${o[s] ? pic(o[s]) : '+ ' + label.toLowerCase()}</button>${o[s] ? lockBtn(s, label.toLowerCase()) : ''}</div>`).join('')}</div>`);
-  if (isDress(o.cima)) st.querySelector('.row.cima').style.gridRow = '1 / span 2';
+  // as linhas dividem a altura disponível: com mais peças, cada uma encolhe em vez de vazar da tela
+  st.style.gridTemplateRows = ROWS.filter(([r]) => !(r === 'baixo' && dress)).map(([r]) => `minmax(0,${(WEIGHT[r] || 24) + (r === 'cima' && dress ? WEIGHT.baixo : 0)}fr)`).join(' ');
+  fitStage();
   dir = {}; ls.set('of-sel', cur); renderToday();
   const any = D.pieces.length;
   for (const id of ['shuffle', 'daily', 'savebtn', 'wore', 'share']) $(id).disabled = !any;
@@ -260,15 +292,14 @@ function renderRoupas() {
   $('fnever').setAttribute('aria-pressed', RF.never); $('fnophoto').setAttribute('aria-pressed', RF.nophoto);
   $('guide').hidden = !guideOn(); if (guideOn()) $('guide').innerHTML = guideHtml(false);
   const card = p => { const n = u.get(p.id) || 0; return `<div class="card"><button class="fav" data-a="pfav" data-id="${p.id}" aria-pressed="${p.favorite}" aria-label="${p.favorite ? 'Tirar dos favoritos' : 'Favoritar'} ${esc(p.name)}">★</button>` +
-    `<button class="th" data-a="wear" data-id="${p.id}" aria-label="Vestir ${esc(p.name)}">${pic(p)}</button>` +
+    (hasPhoto(p) ? `<button class="th" data-a="wear" data-id="${p.id}" aria-label="Vestir ${esc(p.name)}">${pic(p)}</button>` : `<button class="th nophoto" data-a="edit" data-id="${p.id}" aria-label="Adicionar foto de ${esc(p.name)}"><span>Sem foto<br><u>Adicionar</u></span></button>`) +
     `<div class="meta"><b>${esc(p.name)}</b><span>${dot(p.color)}${esc(colorName(p.color) || '—')} · ${esc(catOf(p))}${n ? ` · ${n}×` : ''}</span>${p.fate ? `<span class="fate">Separada para ${p.fate}</span>` : ''}</div>` +
     `<div class="row2"><button data-a="match" data-id="${p.id}">Combinar</button><button data-a="edit" data-id="${p.id}">Editar</button></div></div>` };
   $('rgrid').innerHTML = !D.pieces.length ? '<p class="empty">Nenhuma peça ainda. Toque em “+ Peça” e fotografe suas roupas em qualquer lugar: a IA recorta o fundo.</p>' :
-    !ps.length ? '<p class="empty">Nenhuma peça com esses filtros.</p>' :
+    !ps.length ? `<p class="empty">${RF.never && !never ? 'Todas as peças já foram usadas.' : RF.nophoto && !nophoto ? 'Todas as peças têm foto.' : 'Nenhuma peça com esses filtros.'}</p>` :
     Object.keys(GROUP).map(k => { const l = ps.filter(p => groupOf(p) === k); return l.length ? `<p class="sec">${GROUP[k]} · ${l.length}</p><div class="grid">${l.map(card).join('')}</div>` : '' }).join('');
 }
 
-const sameItems = (a, b) => ['cima', 'baixo', 'pes', 'acess'].every(k => (a?.[k] ?? null) === (b?.[k] ?? null));
 // quantas vezes e quando cada look foi usado (pelo look_id ou pelas mesmas peças)
 function lookUses() {
   const m = new Map();
@@ -384,8 +415,7 @@ document.addEventListener('change', async e => {
 
 function renderStats() {
   const u = uses(), last = lastWorn(), P = active(), out = D.pieces.filter(p => p.fate), n = k => P.filter(p => groupOf(p) === k).length;
-  const tops = n('cima'), dress = n('unica'), bot = n('baixo'), sh = n('pes');
-  const combos = (tops * bot + dress) * Math.max(sh, 1) * (tops * bot + dress ? 1 : 0);
+  const combos2 = combos();
   const days = new Set(D.wears.map(w => w.day)).size;
   const bars = (rows, color) => { const mx = Math.max(1, ...rows.map(r => r[1])); return rows.map(([k, v, h]) => `<div class="barrow"><span>${h ? dot(h) : ''}${esc(k)}</span><i style="width:${v / mx * 100}%;${color && HEX.test(h || '') ? `background:${h}` : ''}"></i><em>${v}</em></div>`).join('') };
   const byColor = {}; for (const p of P) { const c = colorName(p.color) || 'Sem cor'; byColor[c] = (byColor[c] || 0) + 1 }
@@ -506,7 +536,6 @@ $('sf').onsubmit = async e => {
   b.disabled = false; if (r) { $('sd').close(); editing = null; renderMontar(); bump($('stage'), 'saved'); toast('Look salvo: ' + r.name) }
 };
 // um registro por dia: tocar de novo troca o look registrado em vez de duplicar
-const sameItems = (a, b) => { const x = normItems(a), y = normItems(b); return SLOTS.every(k => (x[k] ?? null) === (y[k] ?? null)) };
 const wornOn = day => D.wears.find(w => w.day === day);
 async function registerWear(items, day = iso()) {
   const look = editing && sameItems(editing.items, items) ? editing : D.looks.find(l => sameItems(l.items, items)), prev = wornOn(day);
@@ -515,7 +544,8 @@ async function registerWear(items, day = iso()) {
   return r;
 }
 $('wore').onclick = () => registerWear(currentItems());
-$('share').onclick = () => shareImage(currentItems(), $('share'));
+// ---------- compartilhar: imagem para stories (1080×1920) com a marca ----------
+$('share').onclick = () => { const items = currentItems(); shareImage(items, $('share'), editing || D.looks.find(l => sameItems(l.items, items))) };
 const loadImg = s => new Promise((ok, no) => { const i = new Image; i.onload = () => ok(i); i.onerror = no; i.src = s });
 // logo da marca (public/brand/outfit-logo.svg); se o arquivo não existir, escreve o nome em Instrument Serif
 let logoP = null;
@@ -544,7 +574,7 @@ async function storyCanvas(items, look) {
   x.fillStyle = INK; x.fillText(fitText(x, name, 104, 880), W / 2, 330);
   x.fillStyle = MUTE; x.font = '400 32px Inter, system-ui, sans-serif'; x.fillText([look?.occasion || F.occ, date].filter(Boolean).join(' · '), W / 2, 386);
   // peças, em escala pela altura disponível
-  const acc = o.acess && hasPhoto(o.acess) ? o.acess : null, rows = (isDress(o.cima) ? [['cima', 76], ['pes', 16]] : [['cima', 31], ['baixo', 45], ['pes', 16]]).filter(([r]) => hasPhoto(o[r]));
+  const ex = EXTRAS.map(([k]) => o[k]).filter(p => p && hasPhoto(p)).slice(0, 4), acc = ex.length > 0, rows = (isDress(o.cima) ? [['cima', 76], ['pes', 16]] : [['cima', 31], ['baixo', 45], ['pes', 16]]).filter(([r]) => hasPhoto(o[r]));
   const top = 450, bottom = 1470, gap = 22, sum = rows.reduce((a, r) => a + r[1], 0), avail = bottom - top - gap * Math.max(rows.length - 1, 0);
   const bx = acc ? 110 : 150, bw = acc ? 720 : 780;
   let y = top, floorY = bottom;
@@ -555,9 +585,10 @@ async function storyCanvas(items, look) {
       x.save(); x.shadowColor = '#000a'; x.shadowBlur = 40; x.shadowOffsetY = 22; x.drawImage(im, bx + (bw - w) / 2, y + (bh - h) / 2, w, h); x.restore() }
     y += bh + gap;
   }
-  if (acc) { const im = await loadImg(acc.img).catch(() => null); if (im) { const k = Math.min(180 / im.naturalWidth, 220 / im.naturalHeight), w = im.naturalWidth * k, h = im.naturalHeight * k; x.save(); x.shadowColor = '#000a'; x.shadowBlur = 24; x.shadowOffsetY = 12; x.drawImage(im, 850 + (180 - w) / 2, 840 + (220 - h) / 2, w, h); x.restore() } }
+  // casaco e acessórios numa coluna à direita, centrada na altura das peças
+  for (const [i, p] of ex.entries()) { const im = await loadImg(p.img).catch(() => null), by = (top + bottom) / 2 - ex.length * 120 + i * 240; if (im) { const k = Math.min(180 / im.naturalWidth, 220 / im.naturalHeight), w = im.naturalWidth * k, h = im.naturalHeight * k; x.save(); x.shadowColor = '#000a'; x.shadowBlur = 24; x.shadowOffsetY = 12; x.drawImage(im, 850 + (180 - w) / 2, by + (220 - h) / 2, w, h); x.restore() } }
   // lista das peças com a cor de cada uma
-  const ps = ['cima', 'baixo', 'pes', 'acess'].map(r => o[r]).filter(Boolean).slice(0, 4);
+  const ps = SLOTS.map(r => o[r]).filter(Boolean).slice(0, 4);
   x.textAlign = 'left'; x.font = '400 32px Inter, system-ui, sans-serif';
   ps.forEach((p, i) => {
     const t = fitText(x, p.name, 32, 760, '400', 'Inter, system-ui, sans-serif', 24), w = x.measureText(t).width + 40, lx = (W - w) / 2, ly = 1560 + i * 54;
@@ -575,16 +606,13 @@ let shared = null;
 async function shareImage(items, btn, look) {
   const label = btn.textContent; btn.disabled = true; btn.textContent = 'Gerando…';
   try {
-    const W = 1080, H = 1920, c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'); x.fillStyle = '#0a0a0a'; x.fillRect(0, 0, W, H);
-    const o = look2o(items), box = { cima: [140, 200, 800, 608], baixo: [140, 790, 800, 760], pes: [140, 1580, 800, 250] };
-    EXTRAS.filter(([s]) => o[s]).forEach(([s], i) => box[s] = [850, 260 + i * 250, 200, 230]);
-    if (isDress(o.cima)) { box.cima = [140, 200, 800, 1340]; o.baixo = null }
-    const g = x.createRadialGradient(W / 2, 1800, 10, W / 2, 1800, 420); g.addColorStop(0, '#ffffffb0'); g.addColorStop(.45, '#ffffff40'); g.addColorStop(1, '#ffffff00');
-    x.save(); x.translate(0, 1800); x.scale(1, .28); x.translate(0, -1800); x.fillStyle = g; x.fillRect(0, 1300, W, 1000); x.restore();
-    for (const r of SLOTS) { const p = o[r]; if (!box[r]) continue; if (!p || !IMG.test(p.img)) continue; const im = await loadImg(p.img); const [bx, by, bw, bh] = box[r], k = Math.min(bw / im.naturalWidth, bh / im.naturalHeight), w = im.naturalWidth * k, h = im.naturalHeight * k; x.drawImage(im, bx + (bw - w) / 2, by + (bh - h) / 2, w, h) }
-    const bl = await new Promise(r => c.toBlob(r, 'image/png')), f = new File([bl], 'outfit.png', { type: 'image/png' });
-    if (navigator.canShare?.({ files: [f] }) && matchMedia('(pointer:coarse)').matches) await navigator.share({ files: [f] }).catch(() => { });
-    else { const a = document.createElement('a'); a.href = URL.createObjectURL(bl); a.download = 'outfit.png'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); toast('Imagem baixada (1080×1920)') }
+    const c = await storyCanvas(items, look), bl = await new Promise(r => c.toBlob(r, 'image/png'));
+    const slug = (look?.name || 'look-do-dia').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'look';
+    if (shared) URL.revokeObjectURL(shared.url);
+    shared = { file: new File([bl], `outfit-${slug}.png`, { type: 'image/png' }), url: URL.createObjectURL(bl), name: look?.name || 'Look do dia' };
+    $('shimg').src = shared.url; $('shimg').alt = `Imagem do look ${shared.name} para stories`;
+    $('shgo').hidden = !navigator.canShare?.({ files: [shared.file] }); $('shdl').classList.toggle('solid', $('shgo').hidden);
+    $('shd').showModal();
   } catch { toast('Não consegui gerar a imagem.') }
   btn.disabled = false; btn.textContent = label;
 }
@@ -602,7 +630,7 @@ $('pocc').onclick = e => { const b = e.target.closest('[data-o]'); if (b) b.setA
 const swatch = () => { const h = $('pcol').value ? colorHex($('pcol').value) : detected || ed?.color; $('pswatch').style.background = HEX.test(h || '') ? h : 'transparent'; $('pcol').options[0].textContent = 'Automática' + (detected || ed?.color ? ` (${colorName(detected || ed?.color)})` : '') };
 $('pcol').onchange = swatch;
 const preview = () => {
-  $('prev').innerHTML = (blob ? `<img src="${url}" alt="Prévia da peça recortada">` : ed ? pic(ed) : '<p class="mute">Tire uma foto da peça em qualquer lugar.<br>A IA tira o fundo e acha a cor.<br><small>No computador, dá para arrastar várias fotos para cá.</small></p>') + (busy ? `<div class="busy"><div class="spin"></div>${esc(busy)}</div>` : '');
+  $('prev').innerHTML = (blob ? `<img src="${url}" alt="Prévia da peça recortada">` : ed ? pic(ed) : '<p class="mute">Tire uma foto da peça em qualquer lugar.<br>A IA tira o fundo e acha a cor.<br><small>No computador, dá para arrastar várias fotos para cá.</small></p>') + (busy ? `<div class="busy"><div class="spin">${hanger}</div>${esc(busy)}</div>` : '');
   $('bgrow').hidden = !bmp; $('tolrow').hidden = mode !== 'liso';
   document.querySelectorAll('#cutmode [data-m]').forEach(b => b.setAttribute('aria-pressed', b.dataset.m === mode));
   $('many').hidden = files.length < 2;
@@ -612,7 +640,7 @@ const preview = () => {
 const status = t => { busy = t; preview() };
 const hanger = '<svg viewBox="-190 -290 380 540" aria-hidden="true"><g class="sw"><use href="#lg-str"/><use href="#lg-tag"/></g></svg>';
 function openP(p, r) {
-  ed = p || null; files = []; bmp = blob = null; detected = null; $('photo').value = $('cam').value = ''; $('dt').textContent = p ? 'Editar peça' : 'Nova peça';
+  ed = p || null; files = []; thumbs.forEach(u => URL.revokeObjectURL(u)); thumbs = []; bmp = blob = null; detected = null; $('photo').value = $('cam').value = ''; $('dt').textContent = p ? 'Editar peça' : 'Nova peça';
   $('pname').value = p?.name || ''; $('pcat').value = p ? catOf(p) : (CATS[r] || CATS.cima)[0]; $('ppat').value = p?.pattern || 'Lisa'; $('pclim').value = p?.clim || 'Qualquer'; $('pfav').checked = !!p?.favorite;
   $('pcol').value = ''; document.querySelectorAll('#pocc [data-o]').forEach(b => b.setAttribute('aria-pressed', !!p?.occasions?.includes(b.dataset.o)));
   $('pdel').hidden = !p; busy = ''; preview(); swatch();
