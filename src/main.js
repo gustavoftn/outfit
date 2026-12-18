@@ -53,7 +53,12 @@ const msg = e => e?.message || String(e || 'erro');
 const iso = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const addDays = (n, d = new Date()) => { const x = new Date(d); x.setDate(x.getDate() + n); return x };
 const fmt = n => new Intl.NumberFormat('pt-BR').format(n);
-let tm; const toast = t => { $('toast').textContent = t; $('toast').hidden = false; clearTimeout(tm); tm = setTimeout(() => $('toast').hidden = true, 3800) };
+let tm; const toast = t => {
+  const el = $('toast'); el.textContent = t; el.classList.remove('out'); el.hidden = false; el.style.animation = 'none'; el.offsetWidth; el.style.animation = '';
+  clearTimeout(tm); tm = setTimeout(() => { el.classList.add('out'); tm = setTimeout(() => el.hidden = true, 220) }, 3800);
+};
+// animações: repete uma classe de animação num elemento
+const bump = (el, c = 'pop') => { if (!el) return; el.classList.remove(c); el.offsetWidth; el.classList.add(c); el.addEventListener('animationend', () => el.classList.remove(c), { once: true }) };
 const sure = b => { if (b.dataset.ok) return true; b.dataset.ok = 1; const t = b.textContent; b.textContent = 'Apagar mesmo?'; setTimeout(() => { delete b.dataset.ok; b.textContent = t }, 3000); return false };
 const opts = (list, sel) => list.map(v => `<option${v === sel ? ' selected' : ''}>${esc(v)}</option>`).join('');
 const mulberry = a => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 };
@@ -108,11 +113,11 @@ function suggest(rng = Math.random, keep = {}) {
 function apply(res, label) {
   if (!res) return toast('Nenhuma peça combina com esses filtros.');
   const n = {}; for (const k of ['cima', 'baixo', 'pes', 'acess']) n[k] = res.o[k]?.id ?? null;
-  const d = {}; for (const [r] of ROWS) if (n[r] !== now()[r]?.id) d[r] = Math.random() < .5 ? 'in-l' : 'in-r';
+  const d = {}; for (const [r] of ROWS) if (n[r] !== now()[r]?.id) d[r] = 'in-s';
   setCur(n, d); toast(`${label} · combinação de cores ${scoreLabel(res.h)}`);
 }
 const kept = () => { const o = now(), k = {}; for (const r of ['cima', 'baixo', 'pes', 'acess']) if (locks[r]) k[r] = o[r]; return k };
-const shuffle = () => apply(suggest(Math.random, kept()), 'Sorteado');
+const shuffle = () => (bump($('shuffle'), 'go'), apply(suggest(Math.random, kept()), 'Sorteado'));
 function lookOfDay() {
   const plan = D.plans.find(p => p.day === iso());
   if (plan) { setCur({ cima: null, baixo: null, pes: null, acess: null, ...plan.items }, { cima: 'in-r', baixo: 'in-r', pes: 'in-r' }); return toast('Look do dia: o que você planejou para hoje') }
@@ -164,8 +169,17 @@ function show(v) {
   view = VIEWS.includes(v) ? v : 'montar';
   for (const x of VIEWS) $('v-' + x).hidden = x !== view;
   document.querySelectorAll('#nav [data-v]').forEach(b => b.dataset.v === view ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
-  renderView(); scrollTo({ top: 0 });
+  renderView(); scrollTo({ top: 0 }); movePill();
+  const sec = $('v-' + view); sec.classList.remove('enter'); sec.offsetWidth; sec.classList.add('enter');
+  sec.querySelectorAll('.card,.lk,.day,.kpi,.panel,.sec').forEach((e, i) => e.style.setProperty('--n', Math.min(i, 14)));
+  clearTimeout(show.t); show.t = setTimeout(() => sec.classList.remove('enter'), 1300);
 }
+function movePill() {
+  const b = document.querySelector('#nav [aria-current=page]'), p = $('navpill'); if (!b || !b.offsetWidth) return p.classList.remove('on');
+  p.style.transform = `translate(${b.offsetLeft}px,${b.offsetTop}px)`; p.style.width = b.offsetWidth + 'px'; p.style.height = b.offsetHeight + 'px';
+  requestAnimationFrame(() => p.classList.add('on'));
+}
+addEventListener('resize', movePill);
 addEventListener('hashchange', () => show(location.hash.slice(1)));
 function renderView() { renderMontar(); ({ roupas: renderRoupas, looks: renderLooks, semana: renderSemana, perfil: renderStats })[view]?.() }
 
@@ -245,13 +259,13 @@ const A = {
   step(b) { step(b.dataset.r, +b.dataset.d) },
   addp(b) { openP(null, b.dataset.r) },
   clearf() { setFilter('clim', 'Qualquer'); setFilter('occ', '') },
-  lock(b) { const r = b.dataset.r; locks[r] = !locks[r]; renderMontar(); toast(locks[r] ? 'Peça travada: o sorteio não troca ela' : 'Peça destravada') },
+  lock(b) { const r = b.dataset.r; locks[r] = !locks[r]; renderMontar(); bump($('stage').querySelector(`.lock[data-r="${r}"]`)); toast(locks[r] ? 'Peça travada: o sorteio não troca ela' : 'Peça destravada') },
   acc() { const l = [null, ...accs().filter(p => eligible(p) || p.id === cur.acess)], i = l.findIndex(p => (p?.id ?? null) === (cur.acess ?? null)); setCur({ ...cur, acess: l[(i + 1) % l.length]?.id ?? null }) },
   edit(b) { openP(find(b.dataset.id)) },
   wear(b) { const p = find(b.dataset.id); if (p.kind === 'acess') setCur({ ...cur, acess: p.id }); else { const n = { ...cur, [part(p)]: p.id }; if (part(p) === 'baixo' && isDress(now().cima)) n.cima = null; setCur(n, { [part(p)]: 'in-r' }) } go('montar'); toast(p.name + ' no look') },
   match(b) { matchWith(find(b.dataset.id)) },
-  async pfav(b) { const p = find(b.dataset.id); await save('pieces', { favorite: !p.favorite }, p.id) },
-  async lfav(b) { const l = D.looks.find(x => x.id === b.dataset.id); await save('looks', { favorite: !l.favorite }, l.id) },
+  async pfav(b) { const p = find(b.dataset.id); if (await save('pieces', { favorite: !p.favorite }, p.id)) bump(document.querySelector(`[data-a=pfav][data-id="${p.id}"]`)) },
+  async lfav(b) { const l = D.looks.find(x => x.id === b.dataset.id); if (await save('looks', { favorite: !l.favorite }, l.id)) bump(document.querySelector(`[data-a=lfav][data-id="${l.id}"]`)) },
   locc(b) { LF.occ = b.dataset.o; renderLooks() },
   load(b) { const l = D.looks.find(x => x.id === b.dataset.id); editing = null; setCur({ cima: null, baixo: null, pes: null, acess: null, ...l.items }, { cima: 'in-r', baixo: 'in-r', pes: 'in-r' }); go('montar') },
   editlook(b) { A.load(b); editing = D.looks.find(x => x.id === b.dataset.id); renderMontar(); toast('Troque as peças e toque em “Atualizar look”') },
@@ -301,12 +315,12 @@ $('lookocc').innerHTML = opts(OCC); $('scancel').onclick = () => $('sd').close()
 $('sf').onsubmit = async e => {
   e.preventDefault(); const b = $('lsave'); b.disabled = true;
   const r = await save('looks', { name: $('lookname').value.trim() || 'Look ' + (D.looks.length + 1), occasion: $('lookocc').value, favorite: $('lookfav').checked, items: currentItems() });
-  b.disabled = false; if (r) { $('sd').close(); editing = null; renderMontar(); toast('Look salvo: ' + r.name) }
+  b.disabled = false; if (r) { $('sd').close(); editing = null; renderMontar(); bump($('stage'), 'saved'); toast('Look salvo: ' + r.name) }
 };
 $('wore').onclick = async () => {
   const items = currentItems(), same = l => ['cima', 'baixo', 'pes', 'acess'].every(k => (l.items?.[k] ?? null) === (items[k] ?? null));
   const look = editing || D.looks.find(same);
-  if (await save('wears', { day: iso(), items, look_id: look?.id || null })) toast('Registrado: você usou esse look hoje');
+  if (await save('wears', { day: iso(), items, look_id: look?.id || null })) { bump($('stage'), 'saved'); toast('Registrado: você usou esse look hoje') }
 };
 $('share').onclick = () => shareImage(currentItems(), $('share'));
 const loadImg = s => new Promise((ok, no) => { const i = new Image; i.onload = () => ok(i); i.onerror = no; i.src = s });
@@ -335,13 +349,14 @@ $('pocc').onclick = e => { const b = e.target.closest('[data-o]'); if (b) b.setA
 const swatch = () => { const h = $('pcol').value ? colorHex($('pcol').value) : detected || ed?.color; $('pswatch').style.background = HEX.test(h || '') ? h : 'transparent'; $('pcol').options[0].textContent = 'Automática' + (detected || ed?.color ? ` (${colorName(detected || ed?.color)})` : '') };
 $('pcol').onchange = swatch;
 const preview = () => {
-  $('prev').innerHTML = (blob ? `<img src="${url}" alt="Prévia da peça recortada">` : ed ? pic(ed) : '<p class="mute">Tire uma foto da peça em qualquer lugar.<br>A IA tira o fundo e acha a cor.</p>') + (busy ? `<div class="busy"><div class="spin"></div>${esc(busy)}</div>` : '');
+  $('prev').innerHTML = (blob ? `<img src="${url}" alt="Prévia da peça recortada">` : ed ? pic(ed) : '<p class="mute">Tire uma foto da peça em qualquer lugar.<br>A IA tira o fundo e acha a cor.</p>') + (busy ? `<div class="busy"><div class="spin">${hanger}</div>${esc(busy)}</div>` : '');
   $('bgrow').hidden = !bmp; $('tolrow').hidden = mode !== 'liso';
   document.querySelectorAll('#cutmode [data-m]').forEach(b => b.setAttribute('aria-pressed', b.dataset.m === mode));
   $('many').hidden = files.length < 2; $('many').textContent = `${files.length} fotos: cada uma vira uma peça com a mesma categoria e o recorte escolhido. A cor é detectada em cada uma.`;
   $('psave').disabled = !!busy;
 };
 const status = t => { busy = t; preview() };
+const hanger = '<svg viewBox="20 100 560 930" aria-hidden="true"><g class="sw"><use href="#lg-hook"/><use href="#lg-o"/></g></svg>';
 function openP(p, r) {
   ed = p || null; files = []; bmp = blob = null; detected = null; $('photo').value = $('cam').value = ''; $('dt').textContent = p ? 'Editar peça' : 'Nova peça';
   $('pname').value = p?.name || ''; $('pcat').value = p ? catOf(p) : CATS[r || 'cima'][0]; $('pclim').value = p?.clim || 'Qualquer'; $('pfav').checked = !!p?.favorite;
@@ -468,9 +483,19 @@ $('avfile').onchange = async e => {
   } catch { toast('Não consegui abrir essa imagem. Tente JPG, PNG ou WEBP.') }
 };
 
+// ---------- abertura ----------
+// A animação completa roda uma vez por sessão; nas outras vezes a tela de abertura só cobre o carregamento.
+const t0 = performance.now(), first = !sessionStorage.getItem('of-splash');
+try { sessionStorage.setItem('of-splash', 1) } catch { }
+if (!first || matchMedia('(prefers-reduced-motion: reduce)').matches) $('splash').classList.add('quick');
+const splashOff = async () => {
+  const wait = first ? 1500 - (performance.now() - t0) : 0; if (wait > 0) await new Promise(r => setTimeout(r, wait));
+  $('splash').classList.add('done'); movePill();
+};
+
 show(location.hash.slice(1)); authMode();
 (async () => {
-  if (DEMO) { $('auth').hidden = true; me = { id: 'demo', name: 'Demonstração' }; await (await import('./demo.js')).seed(api); return loadAll() }
-  try { const { data } = await client.auth.getSession(); if (data?.session) return enter() } catch { }
-  $('auth').hidden = false; $('aemail').focus();
+  if (DEMO) { $('auth').hidden = true; me = { id: 'demo', name: 'Demonstração' }; await (await import('./demo.js')).seed(api); await loadAll(); return splashOff() }
+  try { const { data } = await client.auth.getSession(); if (data?.session) { $('auth').hidden = true; await Promise.race([enter(), new Promise(r => setTimeout(r, 3500))]); return splashOff() } } catch { }
+  await splashOff(); $('auth').hidden = false; $('aemail').focus();
 })();
