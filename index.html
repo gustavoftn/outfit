@@ -21,13 +21,13 @@
 
 <div class="app">
 <header class="top">
- <div class="brand"><span class="logo">Outfit</span><span id="status" role="status">abrindo…</span></div>
+ <div class="brand"><span class="logo">Outfit</span></div>
  <nav id="nav" aria-label="Telas">
   <button data-v="montar" aria-current="page"><svg viewBox="0 0 24 24"><path d="M8 3l4 2 4-2 5 3-2 5-3-1v11H8V10l-3 1-2-5z"/></svg><span>Montar</span></button>
   <button data-v="roupas"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM12 4v16M9 11v2M15 11v2"/></svg><span>Guarda-roupa</span></button>
   <button data-v="looks"><svg viewBox="0 0 24 24"><path d="M5 3h14v18l-7-4-7 4z"/></svg><span>Looks</span></button>
   <button data-v="semana"><svg viewBox="0 0 24 24"><path d="M4 5h16v15H4zM4 9h16M8 3v4M16 3v4"/></svg><span>Semana</span></button>
-  <button data-v="stats"><svg viewBox="0 0 24 24"><path d="M5 20V10M12 20V4M19 20v-7"/></svg><span>Números</span></button>
+  <button data-v="perfil"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg><span>Perfil</span></button>
  </nav>
  <div class="acts"><button class="solid" id="add">+ Peça</button><button id="logout" class="quiet">Sair</button></div>
 </header>
@@ -72,9 +72,13 @@
  <div id="week" class="week"></div>
 </section>
 
-<section id="v-stats" class="view" hidden>
- <div class="head"><h2>Números</h2><p class="mute">Seu guarda-roupa em resumo.</p></div>
+<section id="v-perfil" class="view" hidden>
+ <div class="phead">
+  <div class="pmain"><div class="head"><h2>Números</h2></div><div id="kpis"></div></div>
+  <label class="avatar" title="Trocar foto de perfil"><span id="avatar"></span><input id="avfile" type="file" accept="image/*" aria-label="Trocar foto de perfil"></label>
+ </div>
  <div id="stats"></div>
+ <button id="logout2" class="exit" aria-label="Sair da conta" title="Sair"><svg viewBox="0 0 24 24"><path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9"/></svg></button>
 </section>
 </main>
 </div>
