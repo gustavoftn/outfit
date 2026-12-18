@@ -53,6 +53,14 @@ const msg = e => e?.message || String(e || 'erro');
 const iso = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const addDays = (n, d = new Date()) => { const x = new Date(d); x.setDate(x.getDate() + n); return x };
 const fmt = n => new Intl.NumberFormat('pt-BR').format(n);
+const pl = (n, one, many) => `${fmt(n)} ${n === 1 ? one : many}`;
+const dayOf = s => { const [y, m, d] = String(s).slice(0, 10).split('-').map(Number); return new Date(y, m - 1, d) };
+const shortDate = s => new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'short' }).format(typeof s === 'string' && s.length > 10 ? new Date(s) : dayOf(s)).replace('.', '');
+function ago(day) {
+  const n = Math.round((dayOf(iso()) - dayOf(day)) / 864e5);
+  return n <= 0 ? 'hoje' : n === 1 ? 'ontem' : n < 30 ? `há ${n} dias` : shortDate(day);
+}
+const hasPhoto = p => IMG.test(p?.img || '');
 let tm; const toast = t => { $('toast').textContent = t; $('toast').hidden = false; clearTimeout(tm); tm = setTimeout(() => $('toast').hidden = true, 3800) };
 const sure = b => { if (b.dataset.ok) return true; b.dataset.ok = 1; const t = b.textContent; b.textContent = 'Apagar mesmo?'; setTimeout(() => { delete b.dataset.ok; b.textContent = t }, 3000); return false };
 const opts = (list, sel) => list.map(v => `<option${v === sel ? ' selected' : ''}>${esc(v)}</option>`).join('');
@@ -63,8 +71,8 @@ const hash = s => [...s].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 1677761
 const D = { pieces: [], looks: [], wears: [], plans: [] };
 let ready = false, cur = ls.get('of-sel', {}), hist = [], fut = [], locks = {}, dir = {}, row = 0, editing = null, view = 'montar';
 const F = { clim: 'Qualquer', occ: '' };
-const RF = { q: '', cat: '', col: '', clim: '', occ: '', fav: false };
-let LF = { occ: '', fav: false };
+const RF = { q: '', cat: '', col: '', clim: '', occ: '', fav: false, never: false, nophoto: false };
+let LF = { occ: '', fav: false, sort: 'fav' };
 const find = id => D.pieces.find(p => p.id === id);
 const eligible = p => (F.clim === 'Qualquer' || p.clim === 'Qualquer' || p.clim === F.clim) && (!F.occ || !p.occasions?.length || p.occasions.includes(F.occ));
 const list = r => D.pieces.filter(p => part(p) === r);
@@ -87,6 +95,30 @@ const scoreLabel = s => s >= .85 ? 'ótima' : s >= .65 ? 'boa' : s >= .45 ? 'ok'
 function setCur(n, dirs) { hist.push({ ...cur }); if (hist.length > 60) hist.shift(); fut = []; cur = n; dir = dirs || {}; renderMontar() }
 function undo() { if (!hist.length) return; fut.push({ ...cur }); cur = hist.pop(); for (const [r] of ROWS) dir[r] = 'in-l'; renderMontar() }
 function redo() { if (!fut.length) return; hist.push({ ...cur }); cur = fut.pop(); for (const [r] of ROWS) dir[r] = 'in-r'; renderMontar() }
+
+// ---------- guia para quem está começando ----------
+// Com 3 partes de cima, 2 de baixo e 1 calçado o sorteio já tem 6 combinações para variar.
+const GOALS = [['cima', 3, 'peças de cima', 'camisetas, camisas, moletons'], ['baixo', 2, 'peças de baixo', 'calças, bermudas, saias'], ['pes', 1, 'calçado', 'tênis, bota, sapato']];
+function combos() {
+  const n = k => D.pieces.filter(p => p.kind === k).length, outfits = n('cima') * n('baixo') + n('unica');
+  return outfits * Math.max(n('pes'), 1) * (outfits ? 1 : 0);
+}
+const guideLeft = () => GOALS.map(([r, goal, label, ex]) => ({ r, goal, label, ex, have: list(r).length })).filter(g => g.have < g.goal);
+const guideOn = () => ready && guideLeft().length > 0 && !ls.get('of-guide-off', false);
+function guideHtml(compact) {
+  const all = GOALS.map(([r, goal, label, ex]) => ({ r, goal, label, ex, have: Math.min(list(r).length, goal) }));
+  const done = all.reduce((a, g) => a + g.have, 0), total = all.reduce((a, g) => a + g.goal, 0), left = guideLeft();
+  if (compact) {
+    const miss = left.map(g => `${g.goal - g.have} ${g.goal - g.have === 1 ? g.label.replace('peças', 'peça') : g.label}`).join(', ').replace(/, ([^,]*)$/, ' e $1');
+    return `<span>Falta${left.length === 1 && left[0].goal - left[0].have === 1 ? '' : 'm'} ${miss} para o sorteio variar de verdade.</span><span class="acts"><button class="solid" data-a="addp" data-r="${left[0].r}">+ Adicionar</button><button data-a="guide">Ver guia</button></span>`;
+  }
+  return `<div class="gtop"><div><h3>Monte seu guarda-roupa básico</h3><p class="mute">Adicione pelo menos 3 peças de cima, 2 de baixo e 1 calçado. Com isso o app já monta ${fmt(6)} looks diferentes${combos() ? ` (hoje: ${pl(combos(), 'combinação', 'combinações')})` : ''}.</p></div>` +
+    `<button class="quiet" data-a="guideoff">Esconder</button></div>` +
+    `<div class="gbar" role="progressbar" aria-label="Progresso do guarda-roupa básico" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${done}"><i style="width:${done / total * 100}%"></i></div>` +
+    `<ol class="gsteps">${all.map(g => `<li class="${g.have >= g.goal ? 'ok' : ''}"><span class="gck" aria-hidden="true">${g.have >= g.goal ? '✓' : ''}</span><span><b>${g.goal} ${g.label}</b><small>${g.ex}</small></span><em>${g.have}/${g.goal}</em>` +
+      (g.have >= g.goal ? '' : `<button data-a="addp" data-r="${g.r}">+ Adicionar</button>`) + '</li>').join('')}</ol>` +
+    `<p class="mute gtip">Dica: em “Galeria” você pode escolher várias fotos de uma vez. Cada foto vira uma peça.</p>`;
+}
 
 // ---------- sugestões (regras de cor, clima, ocasião e uso recente) ----------
 function suggest(rng = Math.random, keep = {}) {
@@ -145,6 +177,8 @@ function renderMontar() {
   const any = D.pieces.length;
   for (const id of ['shuffle', 'daily', 'savebtn', 'wore', 'share']) $(id).disabled = !any;
   $('undo').disabled = !hist.length; $('redo').disabled = !fut.length; $('add').disabled = !ready;
+  $('guide-m').hidden = !(guideOn() && !editing);
+  if (!$('guide-m').hidden) $('guide-m').innerHTML = guideHtml(true);
   $('editing').hidden = !editing;
   if (editing) $('editing').innerHTML = `<span>Editando “${esc(editing.name)}”</span><span class="acts"><button class="solid" data-a="updlook">Atualizar look</button><button data-a="endedit">Sair da edição</button></span>`;
 }
@@ -173,26 +207,42 @@ const miniOf = items => { const o = look2o(items); return `<div class="mini">${R
 
 function renderRoupas() {
   const u = uses(), q = RF.q.trim().toLowerCase();
-  const ps = D.pieces.filter(p => (!q || p.name.toLowerCase().includes(q)) && (!RF.cat || catOf(p) === RF.cat) && (!RF.col || colorName(p.color) === RF.col) && (!RF.clim || p.clim === RF.clim) && (!RF.occ || p.occasions?.includes(RF.occ)) && (!RF.fav || p.favorite));
-  $('rcount').textContent = D.pieces.length ? `${D.pieces.length} peças${ps.length !== D.pieces.length ? ` · ${ps.length} no filtro` : ''}` : '';
+  const ps = D.pieces.filter(p => (!q || p.name.toLowerCase().includes(q)) && (!RF.cat || catOf(p) === RF.cat) && (!RF.col || colorName(p.color) === RF.col) && (!RF.clim || p.clim === RF.clim) && (!RF.occ || p.occasions?.includes(RF.occ)) && (!RF.fav || p.favorite) && (!RF.never || !u.get(p.id)) && (!RF.nophoto || !hasPhoto(p)));
+  $('rcount').textContent = D.pieces.length ? `${pl(D.pieces.length, 'peça', 'peças')}${ps.length !== D.pieces.length ? ` · ${fmt(ps.length)} no filtro` : ''}` : '';
+  const never = D.pieces.filter(p => !u.get(p.id)).length, nophoto = D.pieces.filter(p => !hasPhoto(p)).length;
+  $('fnever').innerHTML = `Nunca usadas${D.pieces.length ? ` <small>${fmt(never)}</small>` : ''}`; $('fnophoto').innerHTML = `Sem foto${D.pieces.length ? ` <small>${fmt(nophoto)}</small>` : ''}`;
+  $('fnever').setAttribute('aria-pressed', RF.never); $('fnophoto').setAttribute('aria-pressed', RF.nophoto);
+  $('guide').hidden = !guideOn(); if (guideOn()) $('guide').innerHTML = guideHtml(false);
   const card = p => { const n = u.get(p.id) || 0; return `<div class="card"><button class="fav" data-a="pfav" data-id="${p.id}" aria-pressed="${p.favorite}" aria-label="${p.favorite ? 'Tirar dos favoritos' : 'Favoritar'} ${esc(p.name)}">★</button>` +
-    `<button class="th" data-a="wear" data-id="${p.id}" aria-label="Vestir ${esc(p.name)}">${pic(p)}</button>` +
+    (hasPhoto(p) ? `<button class="th" data-a="wear" data-id="${p.id}" aria-label="Vestir ${esc(p.name)}">${pic(p)}</button>` : `<button class="th nophoto" data-a="edit" data-id="${p.id}" aria-label="Adicionar foto de ${esc(p.name)}"><span>Sem foto<br><u>Adicionar</u></span></button>`) +
     `<div class="meta"><b>${esc(p.name)}</b><span>${dot(p.color)}${esc(colorName(p.color) || '—')} · ${esc(catOf(p))}${n ? ` · ${n}×` : ''}</span></div>` +
     `<div class="row2"><button data-a="match" data-id="${p.id}">Combinar</button><button data-a="edit" data-id="${p.id}">Editar</button></div></div>` };
   $('rgrid').innerHTML = !D.pieces.length ? '<p class="empty">Nenhuma peça ainda. Toque em “+ Peça” e fotografe suas roupas em qualquer lugar: a IA recorta o fundo.</p>' :
-    !ps.length ? '<p class="empty">Nenhuma peça com esses filtros.</p>' :
+    !ps.length ? `<p class="empty">${RF.never && !never ? 'Todas as peças já foram usadas.' : RF.nophoto && !nophoto ? 'Todas as peças têm foto.' : 'Nenhuma peça com esses filtros.'}</p>` :
     Object.keys(GROUP).map(k => { const l = ps.filter(p => p.kind === k); return l.length ? `<p class="sec">${GROUP[k]} · ${l.length}</p><div class="grid">${l.map(card).join('')}</div>` : '' }).join('');
 }
 
+const sameItems = (a, b) => ['cima', 'baixo', 'pes', 'acess'].every(k => (a?.[k] ?? null) === (b?.[k] ?? null));
+// quantas vezes e quando cada look foi usado (pelo look_id ou pelas mesmas peças)
+function lookUses() {
+  const m = new Map();
+  for (const l of D.looks) {
+    const ws = D.wears.filter(w => w.look_id === l.id || (!w.look_id && sameItems(w.items, l.items)));
+    m.set(l.id, { n: ws.length, last: ws.reduce((a, w) => w.day > a ? w.day : a, '') });
+  }
+  return m;
+}
+const LSORT = { fav: (a, b, u) => b.favorite - a.favorite || (b.created_at || '').localeCompare(a.created_at || ''), novo: (a, b) => (b.created_at || '').localeCompare(a.created_at || ''), usado: (a, b, u) => u.get(b.id).n - u.get(a.id).n, parado: (a, b, u) => (u.get(a.id).last || '').localeCompare(u.get(b.id).last || '') };
 function renderLooks() {
-  const lu = new Map(); for (const w of D.wears) if (w.look_id) lu.set(w.look_id, (lu.get(w.look_id) || 0) + 1);
+  const lu = lookUses();
   $('locc').innerHTML = ['', ...OCC].map(o => `<button data-a="locc" data-o="${o}" aria-pressed="${LF.occ === o}">${o || 'Todos'}</button>`).join('');
-  $('lfav').setAttribute('aria-pressed', LF.fav);
-  const ls2 = D.looks.filter(l => (!LF.occ || l.occasion === LF.occ) && (!LF.fav || l.favorite)).sort((a, b) => b.favorite - a.favorite);
-  $('lcount').textContent = D.looks.length ? `${D.looks.length} looks` : '';
+  $('lfav').setAttribute('aria-pressed', LF.fav); $('lsort').value = LF.sort;
+  const ls2 = D.looks.filter(l => (!LF.occ || l.occasion === LF.occ) && (!LF.fav || l.favorite)).sort((a, b) => LSORT[LF.sort](a, b, lu));
+  $('lcount').textContent = D.looks.length ? pl(D.looks.length, 'look', 'looks') : '';
+  const used = l => { const u = lu.get(l.id); return u.n ? `Usado ${u.n === 1 ? '1 vez' : `${u.n} vezes`} · última ${ago(u.last)}` : 'Ainda não usado' };
   $('lgrid').innerHTML = !D.looks.length ? '<p class="empty">Nenhum look salvo. Monte um e toque em “Salvar look”.</p>' : !ls2.length ? '<p class="empty">Nenhum look com esse filtro.</p>' :
     ls2.map(l => `<div class="lk"><button class="fav" data-a="lfav" data-id="${l.id}" aria-pressed="${l.favorite}" aria-label="${l.favorite ? 'Tirar dos favoritos' : 'Favoritar'} ${esc(l.name)}">★</button>${miniOf(l.items)}` +
-      `<div class="info"><h3>${esc(l.name)}</h3><p><span>${esc(l.occasion)}</span><span>${lu.get(l.id) ? `usado ${lu.get(l.id)}×` : 'ainda não usado'}</span></p>` +
+      `<div class="info"><h3>${esc(l.name)}</h3><p><span>${esc(l.occasion)}</span>${l.created_at ? `<span>Criado em ${shortDate(l.created_at)}</span>` : ''}</p><p class="used-when${lu.get(l.id).n ? '' : ' never'}">${used(l)}</p>` +
       `<div class="acts"><button class="solid" data-a="load" data-id="${l.id}">Vestir</button><button data-a="editlook" data-id="${l.id}">Editar</button><button data-a="sharelook" data-id="${l.id}">Compartilhar</button><button data-a="dellook" data-id="${l.id}" class="danger">Apagar</button></div></div></div>`).join('');
 }
 
@@ -209,8 +259,7 @@ function renderSemana() {
 
 function renderStats() {
   const u = uses(), P = D.pieces, n = k => P.filter(p => p.kind === k).length;
-  const tops = n('cima'), dress = n('unica'), bot = n('baixo'), sh = n('pes');
-  const combos = (tops * bot + dress) * Math.max(sh, 1) * (tops * bot + dress ? 1 : 0);
+  const combos2 = combos();
   const days = new Set(D.wears.map(w => w.day)).size;
   const bars = (rows, color) => { const mx = Math.max(1, ...rows.map(r => r[1])); return rows.map(([k, v, h]) => `<div class="barrow"><span>${h ? dot(h) : ''}${esc(k)}</span><i style="width:${v / mx * 100}%;${color && HEX.test(h || '') ? `background:${h}` : ''}"></i><em>${v}</em></div>`).join('') };
   const byColor = {}; for (const p of P) { const c = colorName(p.color) || 'Sem cor'; byColor[c] = (byColor[c] || 0) + 1 }
@@ -218,7 +267,7 @@ function renderStats() {
   const top = P.filter(p => u.get(p.id)).sort((a, b) => u.get(b.id) - u.get(a.id)).slice(0, 6), never = P.filter(p => !u.get(p.id));
   const byOcc = {}; for (const l of D.looks) byOcc[l.occasion] = (byOcc[l.occasion] || 0) + 1;
   renderAvatar();
-  $('kpis').innerHTML = `<div class="kpis"><div class="kpi"><b>${P.length}</b><span>peças</span></div><div class="kpi"><b>${fmt(combos)}</b><span>combinações possíveis</span></div><div class="kpi"><b>${D.looks.length}</b><span>looks salvos</span></div><div class="kpi"><b>${days}</b><span>dias com look registrado</span></div></div>`;
+  $('kpis').innerHTML = `<div class="kpis"><div class="kpi"><b>${P.length}</b><span>${P.length === 1 ? 'peça' : 'peças'}</span></div><div class="kpi"><b>${fmt(combos2)}</b><span>${combos2 === 1 ? 'combinação possível' : 'combinações possíveis'}</span></div><div class="kpi"><b>${D.looks.length}</b><span>${D.looks.length === 1 ? 'look salvo' : 'looks salvos'}</span></div><div class="kpi"><b>${days}</b><span>${days === 1 ? 'dia com look registrado' : 'dias com look registrado'}</span></div></div>`;
   $('stats').innerHTML = !P.length ? '<p class="empty">Adicione peças para ver os números do seu guarda-roupa.</p>' :
     `<div class="panels"><div class="panel"><h3>Cores predominantes</h3>${bars(Object.entries(byColor).sort((a, b) => b[1] - a[1]).map(([k, v]) => [k, v, colorHex(k)]), true)}</div>` +
     `<div class="panel"><h3>Por categoria</h3>${bars(Object.entries(byCat).sort((a, b) => b[1] - a[1]))}</div>` +
@@ -244,6 +293,8 @@ let pickDay = null;
 const A = {
   step(b) { step(b.dataset.r, +b.dataset.d) },
   addp(b) { openP(null, b.dataset.r) },
+  guide() { go('roupas'); $('guide').scrollIntoView({ block: 'start' }) },
+  guideoff() { ls.set('of-guide-off', true); renderView(); toast('Guia escondido. Ele não volta a aparecer neste aparelho.') },
   clearf() { setFilter('clim', 'Qualquer'); setFilter('occ', '') },
   lock(b) { const r = b.dataset.r; locks[r] = !locks[r]; renderMontar(); toast(locks[r] ? 'Peça travada: o sorteio não troca ela' : 'Peça destravada') },
   acc() { const l = [null, ...accs().filter(p => eligible(p) || p.id === cur.acess)], i = l.findIndex(p => (p?.id ?? null) === (cur.acess ?? null)); setCur({ ...cur, acess: l[(i + 1) % l.length]?.id ?? null }) },
@@ -257,7 +308,7 @@ const A = {
   editlook(b) { A.load(b); editing = D.looks.find(x => x.id === b.dataset.id); renderMontar(); toast('Troque as peças e toque em “Atualizar look”') },
   async updlook() { if (!editing) return; const r = await save('looks', { items: currentItems() }, editing.id); if (r) { toast('Look atualizado: ' + r.name); editing = null; renderMontar() } },
   endedit() { editing = null; renderMontar() },
-  sharelook(b) { shareImage(D.looks.find(x => x.id === b.dataset.id).items, b) },
+  sharelook(b) { const l = D.looks.find(x => x.id === b.dataset.id); shareImage(l.items, b, l) },
   async dellook(b) { if (sure(b)) await del('looks', b.dataset.id) },
   plancur(b) { setPlan(b.dataset.day, currentItems()) },
   planpick(b) {
@@ -293,7 +344,11 @@ $('fcol').innerHTML += opts(COLORS.map(c => c[0])); $('frocc').innerHTML += opts
 $('q').oninput = e => { RF.q = e.target.value; renderRoupas() };
 for (const [id, k] of [['fcat', 'cat'], ['fcol', 'col'], ['frclim', 'clim'], ['frocc', 'occ']]) $(id).onchange = e => { RF[k] = e.target.value; renderRoupas() };
 $('ffav').onclick = () => { RF.fav = !RF.fav; $('ffav').setAttribute('aria-pressed', RF.fav); renderRoupas() };
+$('fnever').onclick = () => { RF.never = !RF.never; renderRoupas() };
+$('fnophoto').onclick = () => { RF.nophoto = !RF.nophoto; renderRoupas() };
+$('addmany').onclick = () => { openP(); $('photo').click() };
 $('lfav').onclick = () => { LF.fav = !LF.fav; renderLooks() };
+$('lsort').onchange = e => { LF.sort = e.target.value; renderLooks() };
 
 // salvar look, usei hoje, compartilhar
 $('savebtn').onclick = () => { $('lookname').value = editing?.name || ''; $('lookocc').value = F.occ || editing?.occasion || 'Casual'; $('lookfav').checked = !!editing?.favorite; $('sd').showModal(); $('lookname').focus() };
@@ -304,30 +359,86 @@ $('sf').onsubmit = async e => {
   b.disabled = false; if (r) { $('sd').close(); editing = null; renderMontar(); toast('Look salvo: ' + r.name) }
 };
 $('wore').onclick = async () => {
-  const items = currentItems(), same = l => ['cima', 'baixo', 'pes', 'acess'].every(k => (l.items?.[k] ?? null) === (items[k] ?? null));
-  const look = editing || D.looks.find(same);
+  const items = currentItems(), look = editing || D.looks.find(l => sameItems(l.items, items));
   if (await save('wears', { day: iso(), items, look_id: look?.id || null })) toast('Registrado: você usou esse look hoje');
 };
-$('share').onclick = () => shareImage(currentItems(), $('share'));
+// ---------- compartilhar: imagem para stories (1080×1920) com a marca ----------
+$('share').onclick = () => { const items = currentItems(); shareImage(items, $('share'), editing || D.looks.find(l => sameItems(l.items, items))) };
 const loadImg = s => new Promise((ok, no) => { const i = new Image; i.onload = () => ok(i); i.onerror = no; i.src = s });
-async function shareImage(items, btn) {
+// logo da marca (public/brand/outfit-logo.svg); se o arquivo não existir, escreve o nome em Instrument Serif
+let logoP = null;
+const brandLogo = () => logoP ||= fetch('/brand/outfit-logo.svg')
+  .then(r => r.ok && /svg/.test(r.headers.get('content-type') || '') ? r.text() : null)
+  .then(t => t ? loadImg('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(t)) : null).catch(() => null);
+function fitText(x, text, size, max, weight = '400', fam = '"Instrument Serif", Georgia, serif', min = 56) {
+  for (; size > min; size -= 4) { x.font = `${weight} ${size}px ${fam}`; if (x.measureText(text).width <= max) return text }
+  x.font = `${weight} ${min}px ${fam}`; let t = text; while (t.length > 1 && x.measureText(t + '…').width > max) t = t.slice(0, -1); return t === text ? t : t.trimEnd() + '…';
+}
+async function storyCanvas(items, look) {
+  await Promise.all(['400 96px "Instrument Serif"', 'italic 400 88px "Instrument Serif"', '400 32px Inter', '500 30px Inter'].map(f => document.fonts?.load(f).catch(() => { })));
+  const W = 1080, H = 1920, c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
+  const INK = '#f4f1ec', MUTE = '#aaa59d', GOLD = '#d8c3a0';
+  x.fillStyle = '#0a0a0a'; x.fillRect(0, 0, W, H);
+  let g = x.createRadialGradient(W / 2, -200, 0, W / 2, -200, 1300); g.addColorStop(0, '#d8c3a024'); g.addColorStop(1, '#d8c3a000'); x.fillStyle = g; x.fillRect(0, 0, W, H);
+  x.strokeStyle = '#d8c3a038'; x.lineWidth = 2; x.beginPath(); x.roundRect(40, 40, W - 80, H - 80, 48); x.stroke();
+  // marca
+  const logo = await brandLogo();
+  x.textAlign = 'center'; x.textBaseline = 'alphabetic';
+  if (logo) { const h = 92, w = h * 822.3 / 330; x.drawImage(logo, (W - w) / 2, 100, w, h) }
+  else { x.fillStyle = INK; x.font = 'italic 400 88px "Instrument Serif", Georgia, serif'; x.fillText('outfit', W / 2, 172) }
+  // título
+  const o = look2o(items), name = look?.name || 'Look do dia';
+  const date = new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'long' }).format(new Date());
+  x.fillStyle = INK; x.fillText(fitText(x, name, 104, 880), W / 2, 330);
+  x.fillStyle = MUTE; x.font = '400 32px Inter, system-ui, sans-serif'; x.fillText([look?.occasion || F.occ, date].filter(Boolean).join(' · '), W / 2, 386);
+  // peças, em escala pela altura disponível
+  const acc = o.acess && hasPhoto(o.acess) ? o.acess : null, rows = (isDress(o.cima) ? [['cima', 76], ['pes', 16]] : [['cima', 31], ['baixo', 45], ['pes', 16]]).filter(([r]) => hasPhoto(o[r]));
+  const top = 450, bottom = 1470, gap = 22, sum = rows.reduce((a, r) => a + r[1], 0), avail = bottom - top - gap * Math.max(rows.length - 1, 0);
+  const bx = acc ? 110 : 150, bw = acc ? 720 : 780;
+  let y = top, floorY = bottom;
+  for (const [r, wgt] of rows) {
+    const bh = avail * wgt / sum, im = await loadImg(o[r].img).catch(() => null);
+    if (im) { const k = Math.min(bw / im.naturalWidth, bh / im.naturalHeight), w = im.naturalWidth * k, h = im.naturalHeight * k;
+      if (r === 'pes') { floorY = y + (bh + h) / 2; drawFloor(x, W / 2 - (acc ? 60 : 0), floorY) }
+      x.save(); x.shadowColor = '#000a'; x.shadowBlur = 40; x.shadowOffsetY = 22; x.drawImage(im, bx + (bw - w) / 2, y + (bh - h) / 2, w, h); x.restore() }
+    y += bh + gap;
+  }
+  if (acc) { const im = await loadImg(acc.img).catch(() => null); if (im) { const k = Math.min(180 / im.naturalWidth, 220 / im.naturalHeight), w = im.naturalWidth * k, h = im.naturalHeight * k; x.save(); x.shadowColor = '#000a'; x.shadowBlur = 24; x.shadowOffsetY = 12; x.drawImage(im, 850 + (180 - w) / 2, 840 + (220 - h) / 2, w, h); x.restore() } }
+  // lista das peças com a cor de cada uma
+  const ps = ['cima', 'baixo', 'pes', 'acess'].map(r => o[r]).filter(Boolean).slice(0, 4);
+  x.textAlign = 'left'; x.font = '400 32px Inter, system-ui, sans-serif';
+  ps.forEach((p, i) => {
+    const t = fitText(x, p.name, 32, 760, '400', 'Inter, system-ui, sans-serif', 24), w = x.measureText(t).width + 40, lx = (W - w) / 2, ly = 1560 + i * 54;
+    x.beginPath(); x.arc(lx + 12, ly - 11, 12, 0, 7); x.fillStyle = HEX.test(p.color || '') ? p.color : '#555'; x.fill(); x.strokeStyle = '#ffffff40'; x.lineWidth = 2; x.stroke();
+    x.fillStyle = INK; x.fillText(t, lx + 40, ly);
+  });
+  x.textAlign = 'center'; x.fillStyle = GOLD; x.font = '500 30px Inter, system-ui, sans-serif'; x.fillText('Montado no Outfit · outfit-montador.vercel.app', W / 2, 1832);
+  return c;
+}
+function drawFloor(x, cx, cy) {
+  const g = x.createRadialGradient(cx, cy, 10, cx, cy, 340); g.addColorStop(0, '#ffffff66'); g.addColorStop(.45, '#ffffff22'); g.addColorStop(1, '#ffffff00');
+  x.save(); x.translate(0, cy); x.scale(1, .16); x.translate(0, -cy); x.fillStyle = g; x.fillRect(0, cy - 340, 1080, 680); x.restore();
+}
+let shared = null;
+async function shareImage(items, btn, look) {
   const label = btn.textContent; btn.disabled = true; btn.textContent = 'Gerando…';
   try {
-    const W = 1080, H = 1920, c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'); x.fillStyle = '#0a0a0a'; x.fillRect(0, 0, W, H);
-    const o = look2o(items), box = { cima: [140, 200, 800, 608], baixo: [140, 790, 800, 760], pes: [140, 1580, 800, 250], acess: [830, 860, 210, 230] };
-    if (isDress(o.cima)) { box.cima = [140, 200, 800, 1340]; o.baixo = null }
-    const g = x.createRadialGradient(W / 2, 1800, 10, W / 2, 1800, 420); g.addColorStop(0, '#ffffffb0'); g.addColorStop(.45, '#ffffff40'); g.addColorStop(1, '#ffffff00');
-    x.save(); x.translate(0, 1800); x.scale(1, .28); x.translate(0, -1800); x.fillStyle = g; x.fillRect(0, 1300, W, 1000); x.restore();
-    for (const r of ['cima', 'baixo', 'pes', 'acess']) { const p = o[r]; if (!p || !IMG.test(p.img)) continue; const im = await loadImg(p.img); const [bx, by, bw, bh] = box[r], k = Math.min(bw / im.naturalWidth, bh / im.naturalHeight), w = im.naturalWidth * k, h = im.naturalHeight * k; x.drawImage(im, bx + (bw - w) / 2, by + (bh - h) / 2, w, h) }
-    const bl = await new Promise(r => c.toBlob(r, 'image/png')), f = new File([bl], 'outfit.png', { type: 'image/png' });
-    if (navigator.canShare?.({ files: [f] }) && matchMedia('(pointer:coarse)').matches) await navigator.share({ files: [f] }).catch(() => { });
-    else { const a = document.createElement('a'); a.href = URL.createObjectURL(bl); a.download = 'outfit.png'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); toast('Imagem baixada (1080×1920)') }
+    const c = await storyCanvas(items, look), bl = await new Promise(r => c.toBlob(r, 'image/png'));
+    const slug = (look?.name || 'look-do-dia').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'look';
+    if (shared) URL.revokeObjectURL(shared.url);
+    shared = { file: new File([bl], `outfit-${slug}.png`, { type: 'image/png' }), url: URL.createObjectURL(bl), name: look?.name || 'Look do dia' };
+    $('shimg').src = shared.url; $('shimg').alt = `Imagem do look ${shared.name} para stories`;
+    $('shgo').hidden = !navigator.canShare?.({ files: [shared.file] }); $('shdl').classList.toggle('solid', $('shgo').hidden);
+    $('shd').showModal();
   } catch { toast('Não consegui gerar a imagem.') }
   btn.disabled = false; btn.textContent = label;
 }
+$('shgo').onclick = () => navigator.share({ files: [shared.file], title: shared.name }).then(() => $('shd').close()).catch(() => { });
+$('shdl').onclick = () => { const a = document.createElement('a'); a.href = shared.url; a.download = shared.file.name; a.click(); toast('Imagem baixada (1080×1920)') };
+$('shclose').onclick = () => $('shd').close();
 
 // ---------- cadastro de peças com recorte e cor ----------
-let ed = null, files = [], bmp = null, blob = null, url = '', mode = 'ia', busy = '', gen = 0, detected = null;
+let thumbs = [], ed = null, files = [], bmp = null, blob = null, url = '', mode = 'ia', busy = '', gen = 0, detected = null;
 $('pcat').innerHTML = Object.keys(CATS).map(k => `<optgroup label="${GROUP[k]}">${opts(CATS[k])}</optgroup>`).join('');
 $('pcol').innerHTML = '<option value="">Automática</option>' + opts(COLORS.map(c => c[0]));
 $('pocc').innerHTML = OCC.map(o => `<button type="button" data-o="${o}" aria-pressed="false">${o}</button>`).join('');
@@ -335,15 +446,16 @@ $('pocc').onclick = e => { const b = e.target.closest('[data-o]'); if (b) b.setA
 const swatch = () => { const h = $('pcol').value ? colorHex($('pcol').value) : detected || ed?.color; $('pswatch').style.background = HEX.test(h || '') ? h : 'transparent'; $('pcol').options[0].textContent = 'Automática' + (detected || ed?.color ? ` (${colorName(detected || ed?.color)})` : '') };
 $('pcol').onchange = swatch;
 const preview = () => {
-  $('prev').innerHTML = (blob ? `<img src="${url}" alt="Prévia da peça recortada">` : ed ? pic(ed) : '<p class="mute">Tire uma foto da peça em qualquer lugar.<br>A IA tira o fundo e acha a cor.</p>') + (busy ? `<div class="busy"><div class="spin"></div>${esc(busy)}</div>` : '');
+  $('prev').innerHTML = (blob ? `<img src="${url}" alt="Prévia da peça recortada">` : ed ? pic(ed) : '<p class="mute">Tire uma foto da peça em qualquer lugar.<br>A IA tira o fundo e acha a cor.<br><small>No computador, dá para arrastar várias fotos para cá.</small></p>') + (busy ? `<div class="busy"><div class="spin"></div>${esc(busy)}</div>` : '');
   $('bgrow').hidden = !bmp; $('tolrow').hidden = mode !== 'liso';
   document.querySelectorAll('#cutmode [data-m]').forEach(b => b.setAttribute('aria-pressed', b.dataset.m === mode));
-  $('many').hidden = files.length < 2; $('many').textContent = `${files.length} fotos: cada uma vira uma peça com a mesma categoria e o recorte escolhido. A cor é detectada em cada uma.`;
+  $('many').hidden = files.length < 2;
+  if (files.length > 1) $('many').innerHTML = `<span class="thumbs">${thumbs.map((u, i) => `<img src="${u}" alt="Foto ${i + 1}">`).join('')}</span><span>${files.length} fotos: cada uma vira uma peça com a mesma categoria e o recorte escolhido. A cor é detectada em cada uma. Os nomes ficam “${esc(($('pname').value.trim() || $('pcat').value))} 1”, “… 2” e assim por diante.</span>`;
   $('psave').disabled = !!busy;
 };
 const status = t => { busy = t; preview() };
 function openP(p, r) {
-  ed = p || null; files = []; bmp = blob = null; detected = null; $('photo').value = $('cam').value = ''; $('dt').textContent = p ? 'Editar peça' : 'Nova peça';
+  ed = p || null; files = []; thumbs.forEach(u => URL.revokeObjectURL(u)); thumbs = []; bmp = blob = null; detected = null; $('photo').value = $('cam').value = ''; $('dt').textContent = p ? 'Editar peça' : 'Nova peça';
   $('pname').value = p?.name || ''; $('pcat').value = p ? catOf(p) : CATS[r || 'cima'][0]; $('pclim').value = p?.clim || 'Qualquer'; $('pfav').checked = !!p?.favorite;
   $('pcol').value = ''; document.querySelectorAll('#pocc [data-o]').forEach(b => b.setAttribute('aria-pressed', !!p?.occasions?.includes(b.dataset.o)));
   $('pdel').hidden = !p; busy = ''; preview(); swatch();
@@ -356,12 +468,19 @@ async function refresh() {
   catch (e) { if (g === gen) { blob = null; toast('Recorte: ' + msg(e)) } }
   if (g === gen) { status(''); swatch() }
 }
-async function pick(e) {
-  files = [...e.target.files]; if (!files.length) return;
+async function useFiles(list, input) {
+  files = [...list].filter(f => /^image\//.test(f.type)); if (!files.length) return;
+  thumbs.forEach(u => URL.revokeObjectURL(u)); thumbs = files.length > 1 ? files.slice(0, 12).map(f => URL.createObjectURL(f)) : [];
   try { bmp = await createImageBitmap(files[0]); await refresh() }
-  catch { files = []; bmp = null; e.target.value = ''; toast('Não consegui abrir essa imagem. Tente JPG, PNG ou WEBP.') }
+  catch { files = []; bmp = null; if (input) input.value = ''; toast('Não consegui abrir essa imagem. Tente JPG, PNG ou WEBP.') }
 }
+const pick = e => useFiles(e.target.files, e.target);
 $('photo').onchange = pick; $('cam').onchange = pick;
+// arrastar fotos do computador para o diálogo
+$('dlg').addEventListener('dragover', e => { if (e.dataTransfer?.types?.includes('Files')) { e.preventDefault(); $('prev').classList.add('drop') } });
+$('dlg').addEventListener('dragleave', e => { if (!$('dlg').contains(e.relatedTarget)) $('prev').classList.remove('drop') });
+$('dlg').addEventListener('drop', e => { e.preventDefault(); $('prev').classList.remove('drop'); useFiles(ed ? [...e.dataTransfer.files].slice(0, 1) : e.dataTransfer.files) });
+$('pname').addEventListener('input', () => files.length > 1 && preview()); $('pcat').addEventListener('change', () => files.length > 1 && preview());
 document.querySelectorAll('#cutmode [data-m]').forEach(b => b.onclick = () => { mode = b.dataset.m; refresh() });
 $('tol').onchange = refresh;
 const dataUrl = bl => new Promise((r, j) => { const f = new FileReader; f.onload = () => r(f.result); f.onerror = j; f.readAsDataURL(bl) });

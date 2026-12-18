@@ -189,3 +189,44 @@ input[type=range]{padding:0;border:0;accent-color:#fff}
  dialog[open]{animation:up .28s cubic-bezier(.2,.8,.2,1)}
 }
 @keyframes up{from{transform:translateY(40px);opacity:0}}
+
+/* guia para começar */
+.guide{scroll-margin-top:90px;background:var(--card);border:1px solid var(--gold);border-radius:20px;padding:18px;margin:0 0 18px;display:grid;gap:14px}
+.guide .gtop{display:flex;justify-content:space-between;gap:12px;align-items:start}
+.guide h3{font:400 26px/1.1 var(--serif);margin-bottom:6px}
+.guide .gtop .quiet{min-height:36px;padding:0 10px;font-size:13px}
+.gbar{height:6px;border-radius:99px;background:#24231f;overflow:hidden}.gbar i{display:block;height:100%;background:var(--gold);border-radius:99px;transition:width .4s}
+.gsteps{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.gsteps li{display:grid;grid-template-columns:28px minmax(0,1fr) auto auto;gap:12px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.gsteps li:first-child{border-top:0}
+.gsteps .gck{width:24px;height:24px;border-radius:50%;border:1.5px solid #4a4843;display:grid;place-items:center;font-size:13px;color:#0a0a0a}
+.gsteps li.ok .gck{background:var(--gold);border-color:var(--gold)}
+.gsteps li.ok b{color:var(--mute);text-decoration:line-through}
+.gsteps b{display:block;font-weight:500;font-size:14px}.gsteps small{color:var(--mute);font-size:12px}
+.gsteps em{font-style:normal;color:var(--mute);font-size:13px}
+.gsteps button{min-height:36px;padding:0 12px;font-size:13px}
+.gtip{font-size:12px}
+.banner.guide-m{border-color:#4a4843;color:var(--ink)}
+.bar button small{color:inherit;opacity:.65;margin-left:4px;font-size:12px}
+#addmany{text-decoration:underline;text-underline-offset:3px}
+
+/* guarda-roupa: peça sem foto */
+.card .th.nophoto{display:grid;place-items:center;color:var(--mute);font-size:13px;line-height:1.6;text-align:center;background:repeating-linear-gradient(135deg,#141413 0 10px,#111110 10px 20px)}
+.card .th.nophoto u{color:var(--ink)}
+
+/* looks: datas */
+.lk .info p.used-when{display:block;color:var(--ink);font-size:12px}
+.lk .info p.used-when.never{color:var(--mute)}
+
+/* várias fotos */
+#many{display:grid;gap:8px;font-size:13px}
+#many .thumbs{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}
+#many .thumbs img{width:52px;height:52px;flex:none;object-fit:cover;border-radius:10px;border:1px solid var(--line)}
+#prev.drop{outline:2px dashed var(--gold);outline-offset:-6px}
+#prev small{display:block;margin-top:6px;font-size:12px}
+@media(hover:none){#prev small{display:none}}
+
+/* compartilhar */
+dialog.share{width:min(440px,94vw)}
+#shimg{display:block;width:auto;max-width:100%;max-height:min(60vh,560px);margin:0 auto;border-radius:16px;border:1px solid var(--line);aspect-ratio:9/16}
+@media(max-width:760px){.gsteps li{grid-template-columns:24px minmax(0,1fr) auto}.gsteps li em{display:none}.guide .gtop{flex-direction:column}}
