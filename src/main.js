@@ -273,19 +273,6 @@ document.querySelectorAll('#nav [data-v]').forEach(b => b.onclick = () => go(b.d
 $('shuffle').onclick = shuffle; $('daily').onclick = lookOfDay; $('undo').onclick = undo; $('redo').onclick = redo;
 document.querySelectorAll('#fclim [data-c]').forEach(b => b.onclick = () => setFilter('clim', b.dataset.c));
 $('focc').innerHTML += opts(OCC); $('focc').onchange = e => setFilter('occ', e.target.value);
-$('weather').onclick = () => {
-  if (!navigator.geolocation) return toast('Este aparelho não informa a localização.');
-  $('weather').disabled = true;
-  navigator.geolocation.getCurrentPosition(async pos => {
-    try {
-      const { latitude: la, longitude: lo } = pos.coords;
-      const j = await (await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${la.toFixed(2)}&longitude=${lo.toFixed(2)}&current=temperature_2m`)).json();
-      const t = j.current.temperature_2m, c = t >= 25 ? 'Calor' : t <= 17 ? 'Frio' : 'Qualquer';
-      setFilter('clim', c); toast(`${Math.round(t)}°C agora · ${c === 'Qualquer' ? 'clima ameno, vale tudo' : 'mostrando peças para ' + c.toLowerCase()}`);
-    } catch { toast('Não consegui ver a temperatura agora.') }
-    $('weather').disabled = false;
-  }, () => { $('weather').disabled = false; toast('Sem permissão de localização. Escolha o clima à mão.') }, { timeout: 10000, maximumAge: 1800000 });
-};
 document.addEventListener('keydown', e => {
   if (document.querySelector('dialog[open]') || !$('auth').hidden || view !== 'montar' || e.target.closest('input,select,textarea')) return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); return e.shiftKey ? redo() : undo() }
@@ -424,22 +411,29 @@ async function fillColors() {
 // ---------- login ----------
 let signUp = false;
 const authMode = () => {
-  $('ago').textContent = signUp ? 'Criar conta' : 'Entrar'; $('asub').textContent = signUp ? 'Crie sua conta com e-mail e uma senha de pelo menos 8 caracteres.' : 'Entre para ver seu guarda-roupa.';
-  $('aswap').textContent = signUp ? 'Já tem conta? Entrar' : 'Ainda não tem conta? Criar conta'; $('apass').autocomplete = signUp ? 'new-password' : 'current-password'; $('aerr').textContent = '';
+  $('af').classList.toggle('is-signup', signUp);
+  document.querySelectorAll('#af .signup').forEach(e => e.hidden = !signUp);
+  $('ago').textContent = signUp ? 'Criar Conta' : 'Entrar'; $('asub').textContent = signUp ? 'Crie seu guarda-roupa.' : 'Entre para ver seu guarda-roupa.';
+  $('aswap').textContent = signUp ? 'Já tenho conta' : 'Criar conta'; $('apass').autocomplete = signUp ? 'new-password' : 'current-password'; $('aerr').textContent = '';
 };
-$('aswap').onclick = () => { signUp = !signUp; authMode() };
+$('aswap').onclick = () => { signUp = !signUp; authMode(); (signUp ? $('afirst') : $('aemail')).focus() };
 $('af').onsubmit = async e => {
-  e.preventDefault(); const email = $('aemail').value.trim(), password = $('apass').value, b = $('ago');
-  if (!/^\S+@\S+\.\S+$/.test(email)) return $('aerr').textContent = 'Digite um e-mail válido.';
-  if (password.length < 8) return $('aerr').textContent = 'A senha precisa ter pelo menos 8 caracteres.';
-  b.disabled = true; $('aerr').textContent = '';
+  e.preventDefault(); const email = $('aemail').value.trim(), password = $('apass').value, b = $('ago'), err = t => $('aerr').textContent = t;
+  const first = $('afirst').value.trim(), last = $('alast').value.trim(), user = $('auser').value.trim().replace(/^@/, '');
+  if (signUp && !first) return err('Digite seu nome.');
+  if (signUp && !/^[a-z0-9._]{3,30}$/i.test(user)) return err('Nome de usuário: 3 a 30 letras, números, ponto ou _.');
+  if (!/^\S+@\S+\.\S+$/.test(email)) return err('Digite um e-mail válido.');
+  if (password.length < 8) return err('A senha precisa ter pelo menos 8 caracteres.');
+  if (signUp && password !== $('apass2').value) return err('As senhas não são iguais.');
+  b.disabled = true; err('');
   try {
-    const r = signUp ? await client.auth.signUp.email({ email, password, name: email.split('@')[0] }) : await client.auth.signIn.email({ email, password });
+    // nome de usuário ainda não é salvo no banco: só o nome completo vai para a conta
+    const r = signUp ? await client.auth.signUp.email({ email, password, name: [first, last].filter(Boolean).join(' ') }) : await client.auth.signIn.email({ email, password });
     if (r?.error) throw r.error;
-    $('apass').value = ''; await enter();
+    $('apass').value = $('apass2').value = ''; await enter();
   } catch (x) {
     const c = x?.code || '';
-    $('aerr').textContent = /invalid_(credentials|email_or_password)/i.test(c) ? 'E-mail ou senha errados.' : /exist/i.test(c + msg(x)) ? 'Já existe uma conta com esse e-mail. Toque em “Entrar”.' : 'Não deu certo: ' + msg(x);
+    err(/invalid_(credentials|email_or_password)/i.test(c) ? 'E-mail ou senha errados.' : /exist/i.test(c + msg(x)) ? 'Já existe uma conta com esse e-mail. Toque em “Já tenho conta”.' : 'Não deu certo: ' + msg(x));
   }
   b.disabled = false;
 };

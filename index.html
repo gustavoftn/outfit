@@ -8,12 +8,15 @@
 <link rel="stylesheet" href="/src/style.css">
 </head><body>
 <div id="auth"><form id="af" novalidate>
- <h1 class="logo">Outfit</h1><p class="sub" id="asub">Entre para ver seu guarda-roupa.</p>
+ <div class="ahead"><h1 class="logo">Outfit</h1><p class="sub" id="asub">Entre para ver seu guarda-roupa.</p></div>
+ <div class="signup two" hidden><label>Nome:<input id="afirst" autocomplete="given-name" maxlength="40"></label><label>Sobrenome:<input id="alast" autocomplete="family-name" maxlength="60"></label></div>
+ <label class="signup user" hidden>Nome de usuário:<input id="auser" autocomplete="username" maxlength="30" autocapitalize="none" spellcheck="false"></label>
  <label>E-mail<input id="aemail" type="email" autocomplete="email" required></label>
  <label>Senha<input id="apass" type="password" autocomplete="current-password" minlength="8" required></label>
+ <label class="signup" hidden>Confirmar senha<input id="apass2" type="password" autocomplete="new-password" minlength="8"></label>
  <p class="err" id="aerr" role="alert"></p>
  <button class="solid" id="ago">Entrar</button>
- <button type="button" class="link" id="aswap">Ainda não tem conta? Criar conta</button>
+ <button type="button" class="link" id="aswap">Criar conta</button>
 </form></div>
 
 <div class="app">
@@ -34,7 +37,6 @@
  <div class="bar">
   <div class="seg" id="fclim" role="group" aria-label="Clima"><button data-c="Qualquer" aria-pressed="true">Qualquer clima</button><button data-c="Calor" aria-pressed="false">Calor</button><button data-c="Frio" aria-pressed="false">Frio</button></div>
   <select id="focc" aria-label="Ocasião"><option value="">Qualquer ocasião</option></select>
-  <button id="weather" class="quiet" title="Usa sua localização só para ver a temperatura agora">Clima de hoje</button>
  </div>
  <div id="editing" class="banner" hidden></div>
  <div id="stage" aria-label="Look atual"><div class="floor"></div></div>
@@ -93,7 +95,7 @@
 <fieldset><legend>Ocasiões</legend><div class="chips" id="pocc"></div></fieldset>
 <div class="acts"><button class="solid" id="psave">Salvar</button><button type="button" id="pcancel">Cancelar</button><button type="button" id="pdel" class="danger">Apagar peça</button></div></form></dialog>
 
-<dialog id="sd" aria-labelledby="st2"><form id="sf"><h2 id="st2">Salvar look</h2>
+<dialog id="sd" aria-labelledby="st2"><form id="sf"><h2 id="st2">Salvar Conjunto</h2>
 <label>Nome do look<input id="lookname" maxlength="60" placeholder="Ex.: Preto total"></label>
 <div class="two"><label>Ocasião<select id="lookocc"></select></label><label class="ck" style="align-self:end"><input id="lookfav" type="checkbox">★ Favorito</label></div>
 <div class="acts"><button class="solid" id="lsave">Salvar</button><button type="button" id="scancel">Cancelar</button></div></form></dialog>
