@@ -595,7 +595,7 @@ async function storyCanvas(items, look) {
     x.beginPath(); x.arc(lx + 12, ly - 11, 12, 0, 7); x.fillStyle = HEX.test(p.color || '') ? p.color : '#555'; x.fill(); x.strokeStyle = '#ffffff40'; x.lineWidth = 2; x.stroke();
     x.fillStyle = INK; x.fillText(t, lx + 40, ly);
   });
-  x.textAlign = 'center'; x.fillStyle = GOLD; x.font = '500 30px Inter, system-ui, sans-serif'; x.fillText('Montado no Outfit · outfit-montador.vercel.app', W / 2, 1832);
+  x.textAlign = 'center'; x.fillStyle = GOLD; x.font = '500 30px Inter, system-ui, sans-serif'; x.fillText('Montado no Outfit · outfit-xi-amber.vercel.app', W / 2, 1832);
   return c;
 }
 function drawFloor(x, cx, cy) {
