@@ -113,7 +113,7 @@
 <section id="v-perfil" class="view" hidden>
  <div class="me">
   <label class="avatar" title="Trocar foto de perfil"><span id="avatar"></span><input id="avfile" type="file" accept="image/*" aria-label="Trocar foto de perfil"></label>
-  <div class="who"><b id="pname2"></b><span id="pmail" class="mute" hidden></span><label class="link">Trocar foto<input type="file" accept="image/*" data-av aria-label="Trocar foto de perfil"></label></div>
+  <div class="who"><b id="pname2"></b><span id="puser" hidden></span><span id="pmail" class="mute" hidden></span><label class="link">Trocar foto<input type="file" accept="image/*" data-av aria-label="Trocar foto de perfil"></label><button type="button" class="link" id="uedit" hidden>Criar nome de usuário</button></div>
  </div>
  <div class="head"><h2>Números</h2></div><div id="kpis"></div>
  <div id="stats"></div>
@@ -143,6 +143,11 @@
 <label>Nome do look<input id="lookname" maxlength="60" placeholder="Ex.: Preto total"></label>
 <div class="two"><label>Ocasião<select id="lookocc"></select></label><label class="ck" style="align-self:end"><input id="lookfav" type="checkbox">★ Favorito</label></div>
 <div class="acts"><button class="solid" id="lsave">Salvar</button><button type="button" id="scancel">Cancelar</button></div></form></dialog>
+
+<dialog id="ud" aria-labelledby="ut"><form id="uf" novalidate><h2 id="ut">Nome de usuário</h2>
+<label>Nome de usuário<input id="uname" autocomplete="username" maxlength="31" autocapitalize="none" spellcheck="false" aria-describedby="uerr"></label>
+<p class="err" id="uerr" role="alert"></p>
+<div class="acts"><button class="solid" id="usave">Salvar</button><button type="button" id="ucancel">Cancelar</button></div></form></dialog>
 
 <dialog id="pickd" aria-labelledby="pt"><div class="stack"><h2 id="pt">Escolher look</h2><div id="picklist" class="picklist"></div><button id="pickclose">Fechar</button></div></dialog>
 <dialog id="shd" class="share" aria-labelledby="sht"><div class="stack"><h2 id="sht">Compartilhar look</h2>
