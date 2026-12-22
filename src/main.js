@@ -29,7 +29,7 @@ if (client) {
 }
 // PWA: guarda o app para abrir offline (só no site publicado, não no `npm run dev`)
 if ('serviceWorker' in navigator && import.meta.env.PROD) addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => { }));
-let offline = false;
+let offline = false, loadErr = ''; // loadErr: por que o guarda-roupa ainda não abriu
 const COLS = {
   pieces: 'id,name,kind,category,color,pattern,fate,clim,occasions,favorite,img,created_at',
   looks: 'id,name,items,occasion,favorite,created_at',
@@ -100,13 +100,13 @@ function ago(day) {
   return n <= 0 ? 'hoje' : n === 1 ? 'ontem' : n < 30 ? `há ${n} dias` : shortDate(day);
 }
 const hasPhoto = p => IMG.test(p?.img || '');
-let tm; const toast = t => {
+let tm; const toast = (t, ms = 3800) => {
   const el = $('toast'); el.textContent = t; el.classList.remove('out'); el.hidden = false; el.style.animation = 'none'; el.offsetWidth; el.style.animation = '';
-  clearTimeout(tm); tm = setTimeout(() => { el.classList.add('out'); tm = setTimeout(() => el.hidden = true, 220) }, 3800);
+  clearTimeout(tm); tm = setTimeout(() => { el.classList.add('out'); tm = setTimeout(() => el.hidden = true, 220) }, ms);
 };
 // animações: repete uma classe de animação num elemento
 const bump = (el, c = 'pop') => { if (!el) return; el.classList.remove(c); el.offsetWidth; el.classList.add(c); el.addEventListener('animationend', () => el.classList.remove(c), { once: true }) };
-const sure = b => { if (b.dataset.ok) return true; b.dataset.ok = 1; const t = b.textContent; b.textContent = 'Apagar mesmo?'; setTimeout(() => { delete b.dataset.ok; b.textContent = t }, 3000); return false };
+const sure = (b, onEnd) => { if (b.dataset.ok) return true; b.dataset.ok = 1; const t = b.textContent; b.textContent = 'Apagar mesmo?'; setTimeout(() => { delete b.dataset.ok; b.textContent = t; onEnd?.() }, onEnd ? 8000 : 3000); return false };
 const opts = (list, sel) => list.map(v => `<option${v === sel ? ' selected' : ''}>${esc(v)}</option>`).join('');
 const mulberry = a => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 };
 const hash = s => [...s].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619), 2166136261);
@@ -226,7 +226,7 @@ function renderMontar() {
   const o = now(), st = $('stage'), dress = isDress(o.cima); st.querySelectorAll('.row,.acc').forEach(e => e.remove());
   st.insertAdjacentHTML('beforeend', ROWS.map(([r, label]) => {
     const p = o[r], l = rowList(r), n = l.length, hide = r === 'baixo' && dress;
-    const [act, empty] = !ready ? ['', 'Carregando…'] : n ? ['step" data-d="1', 'Escolher ' + label.toLowerCase()] : list(r).length ? ['clearf', 'Nenhuma peça para esse filtro · limpar filtros'] : ['addp', 'Adicionar ' + label.toLowerCase()];
+    const [act, empty] = !ready ? ['', waiting()] : n ? ['step" data-d="1', 'Escolher ' + label.toLowerCase()] : list(r).length ? ['clearf', 'Nenhuma peça para esse filtro · limpar filtros'] : ['addp', 'Adicionar ' + label.toLowerCase()];
     const off = n < (p ? 2 : 1) ? ' disabled' : '';
     return `<div class="row ${r}" data-r="${r}"${hide ? ' hidden' : ''}>` +
       `<button class="ar" data-a="step" data-r="${r}" data-d="-1" aria-label="${label}: anterior"${off}>${chev(0)}</button>` +
@@ -299,11 +299,17 @@ function renderRoupas() {
     (hasPhoto(p) ? `<button class="th" data-a="wear" data-id="${p.id}" aria-label="Vestir ${esc(p.name)}">${pic(p)}</button>` : `<button class="th nophoto" data-a="edit" data-id="${p.id}" aria-label="Adicionar foto de ${esc(p.name)}"><span>Sem foto<br><u>Adicionar</u></span></button>`) +
     `<div class="meta"><b>${esc(p.name)}</b><span>${dot(p.color)}${esc(colorName(p.color) || '—')} · ${esc(catOf(p))}${n ? ` · ${n}×` : ''}</span>${p.fate ? `<span class="fate">Separada para ${p.fate}</span>` : ''}</div>` +
     `<div class="row2"><button data-a="match" data-id="${p.id}">Combinar</button><button data-a="edit" data-id="${p.id}">Editar</button></div></div>` };
-  $('rgrid').innerHTML = !D.pieces.length ? '<p class="empty">Nenhuma peça ainda. Toque em “+ Peça” e fotografe suas roupas em qualquer lugar: a IA recorta o fundo.</p>' :
+  $('rgrid').innerHTML = !ready ? `<p class="empty">${waiting()}</p>` : !D.pieces.length ? '<p class="empty">Nenhuma peça ainda. Toque em “+ Peça” e fotografe suas roupas em qualquer lugar: a IA recorta o fundo.</p>' :
     !ps.length ? `<p class="empty">${RF.never && !never ? 'Todas as peças já foram usadas.' : RF.nophoto && !nophoto ? 'Todas as peças têm foto.' : 'Nenhuma peça com esses filtros.'}</p>` :
     Object.keys(GROUP).map(k => { const l = ps.filter(p => groupOf(p) === k); return l.length ? `<p class="sec">${GROUP[k]} · ${l.length}</p><div class="grid">${l.map(card).join('')}</div>` : '' }).join('');
 }
 
+// onde a peça ainda é usada: apagar deixa esses looks e dias incompletos
+function usedIn(id) {
+  const has = x => Object.values(x.items || {}).includes(id), l = D.looks.filter(has).length, d = D.plans.filter(p => p.day >= iso() && has(p)).length;
+  return [l && pl(l, 'look salvo', 'looks salvos'), d && pl(d, 'dia planejado', 'dias planejados')].filter(Boolean).join(' e ');
+}
+const missing = items => Object.values(items || {}).filter(id => id && !find(id)).length;
 // quantas vezes e quando cada look foi usado (pelo look_id ou pelas mesmas peças)
 function lookUses() {
   const m = new Map();
@@ -321,9 +327,9 @@ function renderLooks() {
   const ls2 = D.looks.filter(l => (!LF.occ || l.occasion === LF.occ) && (!LF.fav || l.favorite)).sort((a, b) => LSORT[LF.sort](a, b, lu));
   $('lcount').textContent = D.looks.length ? pl(D.looks.length, 'look', 'looks') : '';
   const used = l => { const u = lu.get(l.id); return u.n ? `Usado ${u.n === 1 ? '1 vez' : `${u.n} vezes`} · última ${ago(u.last)}` : 'Ainda não usado' };
-  $('lgrid').innerHTML = !D.looks.length ? '<p class="empty">Nenhum look salvo. Monte um e toque em “Salvar look”.</p>' : !ls2.length ? '<p class="empty">Nenhum look com esse filtro.</p>' :
+  $('lgrid').innerHTML = !ready ? `<p class="empty">${waiting()}</p>` : !D.looks.length ? '<p class="empty">Nenhum look salvo. Monte um e toque em “Salvar look”.</p>' : !ls2.length ? '<p class="empty">Nenhum look com esse filtro.</p>' :
     ls2.map(l => `<div class="lk"><button class="fav" data-a="lfav" data-id="${l.id}" aria-pressed="${l.favorite}" aria-label="${l.favorite ? 'Tirar dos favoritos' : 'Favoritar'} ${esc(l.name)}">★</button>${miniOf(l.items)}` +
-      `<div class="info"><h3>${esc(l.name)}</h3><p><span>${esc(l.occasion)}</span>${l.created_at ? `<span>Criado em ${shortDate(l.created_at)}</span>` : ''}</p><p class="used-when${lu.get(l.id).n ? '' : ' never'}">${used(l)}</p>` +
+      `<div class="info"><h3>${esc(l.name)}</h3><p><span>${esc(l.occasion)}</span>${l.created_at ? `<span>Criado em ${shortDate(l.created_at)}</span>` : ''}</p><p class="used-when${lu.get(l.id).n ? '' : ' never'}">${used(l)}</p>${missing(l.items) ? `<p class="gap">${missing(l.items) === 1 ? 'Falta 1 peça, que foi apagada' : `Faltam ${missing(l.items)} peças, que foram apagadas`}</p>` : ''}` +
       `<div class="acts"><button class="solid" data-a="load" data-id="${l.id}">Vestir</button><button data-a="editlook" data-id="${l.id}">Editar</button><button data-a="sharelook" data-id="${l.id}">Compartilhar</button><button data-a="dellook" data-id="${l.id}" class="danger">Apagar</button></div></div></div>`).join('');
 }
 
@@ -434,7 +440,7 @@ function renderStats() {
   const byOcc = {}; for (const l of D.looks) byOcc[l.occasion] = (byOcc[l.occasion] || 0) + 1;
   renderAvatar();
   $('kpis').innerHTML = `<div class="kpis"><div class="kpi"><b>${P.length}</b><span>${P.length === 1 ? 'peça' : 'peças'}</span></div><div class="kpi"><b>${fmt(combos2)}</b><span>${combos2 === 1 ? 'combinação possível' : 'combinações possíveis'}</span></div><div class="kpi"><b>${D.looks.length}</b><span>${D.looks.length === 1 ? 'look salvo' : 'looks salvos'}</span></div><div class="kpi"><b>${days}</b><span>${days === 1 ? 'dia com look registrado' : 'dias com look registrado'}</span></div></div>`;
-  $('stats').innerHTML = !P.length ? '<p class="empty">Adicione peças para ver os números do seu guarda-roupa.</p>' :
+  $('stats').innerHTML = !ready ? `<p class="empty">${waiting()}</p>` : !P.length ? '<p class="empty">Adicione peças para ver os números do seu guarda-roupa.</p>' :
     `<div class="panels"><div class="panel"><h3>Cores predominantes</h3>${bars(Object.entries(byColor).sort((a, b) => b[1] - a[1]).map(([k, v]) => [k, v, colorHex(k)]), true)}</div>` +
     `<div class="panel"><h3>Por categoria</h3>${bars(Object.entries(byCat).sort((a, b) => b[1] - a[1]))}</div>` +
     `<div class="panel"><h3>Mais usadas</h3>${top.length ? top.map(p => `<div class="used">${pic(p)}<span>${esc(p.name)}</span><em class="mute">${u.get(p.id)}×</em></div>`).join('') : '<p class="mute">Registre o que você vestiu pelo atalho no topo do montador ou ligue o lembrete diário aqui embaixo.</p>'}</div>` +
@@ -465,6 +471,7 @@ async function setPlan(day, items, look_id = null) {
 }
 let pickDay = null;
 const A = {
+  retry() { enter() },
   step(b) { step(b.dataset.r, +b.dataset.d) },
   addp(b) { openP(null, b.dataset.r) },
   guide() { go('roupas'); $('guide').scrollIntoView({ block: 'start' }) },
@@ -498,7 +505,7 @@ const A = {
   wearnow() { registerWear(currentItems()) },
   wearplan() { const p = D.plans.find(x => x.day === iso()); if (!p) return; setCur(loadItems(p.items), { cima: 'in-r', baixo: 'in-r', pes: 'in-r' }); registerWear(normItems(p.items)) },
   async fate(b) { const p = find(b.dataset.id), f = b.dataset.f || null; if (await save('pieces', { fate: f }, p.id)) toast(f ? `${p.name} separada para ${f}. Ela não entra mais nos sorteios.` : `${p.name} voltou para o guarda-roupa`) },
-  async gone(b) { if (sure(b)) await del('pieces', b.dataset.id) },
+  async gone(b) { const w = usedIn(b.dataset.id); if (sure(b, w && (() => { }))) await del('pieces', b.dataset.id); else if (w) toast(`Esta peça está em ${w}. Se apagar, ela some de lá.`, 8000) },
   async planclear(b) { const p = D.plans.find(x => x.day === b.dataset.day); if (p) await del('plans', p.id) },
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b && !b.disabled) A[b.dataset.a]?.(b) });
@@ -625,7 +632,9 @@ $('shdl').onclick = () => { const a = document.createElement('a'); a.href = shar
 $('shclose').onclick = () => $('shd').close();
 
 // ---------- cadastro de peças com recorte e cor ----------
-let thumbs = [], ed = null, files = [], bmp = null, blob = null, url = '', mode = 'ia', busy = '', gen = 0, detected = null;
+let thumbs = [], ed = null, files = [], bmp = null, blob = null, url = '', mode = 'ia', busy = '', gen = 0, detected = null, numFrom = 0; // numFrom: fotos do lote já numeradas
+// aviso dentro do diálogo (o toast fica atrás dele)
+const note = t => { $('pnote').textContent = t || ''; $('pnote').hidden = !t };
 $('pcat').innerHTML = Object.keys(CATS).map(k => `<optgroup label="${GROUP[k]}">${opts(CATS[k])}</optgroup>`).join('');
 $('pcol').innerHTML = '<option value="">Automática</option>' + opts(COLORS.map(c => c[0]));
 $('ppat').innerHTML = opts(PATTERNS);
@@ -638,7 +647,7 @@ const preview = () => {
   $('bgrow').hidden = !bmp; $('tolrow').hidden = mode !== 'liso';
   document.querySelectorAll('#cutmode [data-m]').forEach(b => b.setAttribute('aria-pressed', b.dataset.m === mode));
   $('many').hidden = files.length < 2;
-  if (files.length > 1) $('many').innerHTML = `<span class="thumbs">${thumbs.map((u, i) => `<img src="${u}" alt="Foto ${i + 1}">`).join('')}</span><span>${files.length} fotos: cada uma vira uma peça com a mesma categoria e o recorte escolhido. A cor é detectada em cada uma. Os nomes ficam “${esc(($('pname').value.trim() || $('pcat').value))} 1”, “… 2” e assim por diante.</span>`;
+  if (files.length > 1) $('many').innerHTML = `<span class="thumbs">${thumbs.map((u, i) => `<img src="${u}" alt="Foto ${i + 1}">`).join('')}</span><span>${files.length} fotos: cada uma vira uma peça com a mesma categoria e o recorte escolhido. A cor é detectada em cada uma. Os nomes ficam “${esc(($('pname').value.trim() || $('pcat').value))} ${numFrom + 1}”, “… ${numFrom + 2}” e assim por diante.</span>`;
   $('psave').disabled = !!busy;
 };
 const status = t => { busy = t; preview() };
@@ -647,7 +656,7 @@ function openP(p, r) {
   ed = p || null; files = []; thumbs.forEach(u => URL.revokeObjectURL(u)); thumbs = []; bmp = blob = null; detected = null; $('photo').value = $('cam').value = ''; $('dt').textContent = p ? 'Editar peça' : 'Nova peça';
   $('pname').value = p?.name || ''; $('pcat').value = p ? catOf(p) : (CATS[r] || CATS.cima)[0]; $('ppat').value = p?.pattern || 'Lisa'; $('pclim').value = p?.clim || 'Qualquer'; $('pfav').checked = !!p?.favorite;
   $('pcol').value = ''; document.querySelectorAll('#pocc [data-o]').forEach(b => b.setAttribute('aria-pressed', !!p?.occasions?.includes(b.dataset.o)));
-  $('pdel').hidden = !p; busy = ''; preview(); swatch();
+  $('pdel').hidden = !p; delete $('pdel').dataset.ok; $('pdel').textContent = 'Apagar peça'; note(''); numFrom = 0; busy = ''; preview(); swatch();
   if (!$('dlg').open) $('dlg').showModal();
 }
 $('add').onclick = () => openP(); $('pcancel').onclick = () => $('dlg').close();
@@ -679,13 +688,24 @@ $('pf').onsubmit = async e => {
   const occasions = [...document.querySelectorAll('#pocc [aria-pressed=true]')].map(x => x.dataset.o), chosen = $('pcol').value ? colorHex($('pcol').value) : null;
   try {
     if (files.length > 1) {
-      let n = 0;
-      for (const f of files) {
-        b.textContent = `Salvando ${++n} de ${files.length}…`;
-        const img = await dataUrl(await cut(await createImageBitmap(f), mode, +$('tol').value, status)), color = chosen || await dominant(img).catch(() => null);
-        if (!await save('pieces', { name: base + ' ' + n, kind, category, pattern, clim, favorite, occasions, color, img })) break;
+      const all = files, left = []; let ok = 0, bad = 0, i = 0; note('');
+      for (; i < all.length; i++) {
+        b.textContent = `Salvando ${i + 1} de ${all.length}…`;
+        let img, color, photo;
+        try { photo = await createImageBitmap(all[i]) } catch { bad++; continue }
+        try { img = await dataUrl(await cut(photo, mode, +$('tol').value, status)); color = chosen || await dominant(img).catch(() => null) } catch { left.push(all[i]); continue }
+        if (!await save('pieces', { name: `${base} ${numFrom + 1}`, kind, category, pattern, clim, favorite, occasions, color, img })) break;
+        ok++; numFrom++;
       }
-      status(''); $('dlg').close(); toast(files.length + ' peças adicionadas');
+      // o banco recusou ou a internet caiu: esta foto e as seguintes ficam para tentar de novo
+      left.push(...all.slice(i)); status('');
+      const count = `${ok} de ${all.length} ${all.length === 1 ? 'peça salva' : 'peças salvas'}.`, unread = bad ? ` ${pl(bad, 'foto não abriu', 'fotos não abriram')} (use JPG, PNG ou WEBP).` : '';
+      if (!left.length) { $('dlg').close(); toast(bad ? count + unread : `${ok} peças adicionadas`, bad ? 8000 : undefined) }
+      else {
+        note(`${count}${unread} ${left.length === 1 ? 'A que falta continua' : `As ${left.length} que faltam continuam`} aqui: toque em Salvar para tentar de novo.`);
+        if (left.length === 1) $('pname').value = `${base} ${numFrom + 1}`;
+        b.textContent = 'Salvar'; await useFiles(left);
+      }
     } else {
       if (!blob && !ed) { toast('Escolha ou tire uma foto da peça.'); b.disabled = false; return }
       const row = { name: base, kind, category, pattern, clim, favorite, occasions, color: chosen || detected || ed?.color || null };
@@ -696,22 +716,40 @@ $('pf').onsubmit = async e => {
   } catch (x) { status(''); toast('A foto não foi salva: ' + msg(x)) }
   b.disabled = false; b.textContent = 'Salvar';
 };
-$('pdel').onclick = async e => { if (!sure(e.target)) return; if (await del('pieces', ed.id)) $('dlg').close() };
+$('pdel').onclick = async e => {
+  const w = usedIn(ed.id);
+  if (!sure(e.target, w && (() => note('')))) return note(w && `Esta peça está em ${w}. Se apagar, ela some de lá.`);
+  note(''); 
+  if (await del('pieces', ed.id)) $('dlg').close();
+};
 $('pickclose').onclick = () => $('pickd').close();
 
 // ---------- carregar ----------
+let loadGen = 0;
+const SLOW = 15000;
+const waiting = () => loadErr ? 'Guarda-roupa não carregado' : 'Carregando…';
+function setLoadErr(t) {
+  loadErr = t; let b = $('loaderr');
+  if (!t) return b?.remove();
+  if (!b) { document.querySelector('main').insertAdjacentHTML('afterbegin', '<div id="loaderr" class="banner" role="alert"></div>'); b = $('loaderr') }
+  b.innerHTML = `<span>${esc(t)}</span><span class="acts"><button class="solid" data-a="retry">Tentar de novo</button></span>`;
+}
 async function loadAll() {
-  ready = false; renderView();
+  const g = ++loadGen; ready = false; setLoadErr(''); renderView();
+  // conexão lenta: oferece tentar de novo, mas continua esperando a resposta
+  const slow = setTimeout(() => { if (g === loadGen) { setLoadErr('Seu guarda-roupa está demorando para abrir.'); renderView() } }, SLOW);
   try {
     const r = await Promise.all(['pieces', 'looks', 'wears', 'plans'].map(t => api.list(t)));
-    [D.pieces, D.looks, D.wears, D.plans] = r; ready = true; setOffline(false); persist();
+    if (g !== loadGen) return;
+    [D.pieces, D.looks, D.wears, D.plans] = r; ready = true; setLoadErr(''); setOffline(false); persist();
     const n = normItems(cur); for (const [s] of EXTRAS) if (slotOf(find(cur[s])) !== s) cur[s] = n[s] ?? null;
   } catch (e) {
     const s = !DEMO && me?.id ? await snap.get(me.id) : null;
-    if (s?.data) { Object.assign(D, s.data); ready = true; setOffline(true, s.at) }
-    else toast('Erro ao abrir: ' + msg(e));
-  }
-  renderView(); if (!offline) { fillColors(); loadWx() } scheduleReminder();
+    if (g !== loadGen) return;
+    if (s?.data) { Object.assign(D, s.data); ready = true; setLoadErr(''); setOffline(true, s.at) }
+    else { console.error(e); setLoadErr(navigator.onLine ? 'Não consegui abrir seu guarda-roupa. Suas peças não foram apagadas.' : 'Sem internet, e este aparelho ainda não tem uma cópia do seu guarda-roupa.') }
+  } finally { clearTimeout(slow) }
+  renderView(); if (ready && !offline) { fillColors(); loadWx() } scheduleReminder();
 }
 function setOffline(on, at) {
   offline = on; let b = $('offline');
@@ -720,7 +758,7 @@ function setOffline(on, at) {
   b.textContent = `Sem internet · cópia salva neste aparelho em ${new Date(at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}. Mudanças voltam quando a conexão voltar.`;
 }
 // conexão voltou: recarrega do banco
-addEventListener('online', () => { if (offline && me) enter() });
+addEventListener('online', () => { if ((offline || loadErr) && $('auth').hidden) enter() });
 
 // peças antigas sem cor: detecta e salva aos poucos
 async function fillColors() {
@@ -804,7 +842,7 @@ const logout = async () => {
   if (profile.synced) try { localStorage.removeItem(avKey()) } catch { }
   profile = noProfile();
   await snap.clear(); try { localStorage.removeItem('of-last-user') } catch { } setOffline(false);
-  for (const k in D) D[k] = []; cur = {}; hist = []; fut = []; locks = {}; editing = null; ls.set('of-sel', {}); me = null; $('auth').hidden = false; renderView();
+  loadGen++; ready = false; setLoadErr(''); for (const k in D) D[k] = []; cur = {}; hist = []; fut = []; locks = {}; editing = null; ls.set('of-sel', {}); me = null; $('auth').hidden = false; renderView();
 };
 $('logout').onclick = logout; $('logout2').onclick = logout;
 async function enter() {
