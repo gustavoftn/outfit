@@ -144,7 +144,7 @@ main{padding:0 max(3vw,16px) 28px}
 /* perfil */
 .me{display:flex;align-items:center;gap:16px;margin:26px 0 0}
 .who{display:grid;gap:2px;justify-items:start}.who b{font:400 30px/1.1 var(--serif)}.who .mute{font-size:13px}
-.who .link{position:relative;display:inline-block;font-size:13px;margin-top:2px;cursor:pointer}.who .link input{position:absolute;inset:0;opacity:0;cursor:pointer;min-height:0}
+.who .link{position:relative;justify-self:start;display:inline-block;font-size:13px;margin-top:2px;cursor:pointer}.who .link input{position:absolute;inset:0;opacity:0;cursor:pointer;min-height:0}
 .who .link:focus-within{outline:2px solid var(--hot);outline-offset:3px}
 .avatar{position:relative;display:block;flex:none;width:72px;height:72px;border-radius:50%;overflow:hidden;background:#1b1a19;border:1px solid var(--line);cursor:pointer}
 .avatar:hover{border-color:#55524d}.avatar:focus-within{outline:2px solid var(--hot);outline-offset:3px}
@@ -183,7 +183,7 @@ input[type=range]{padding:0;border:0;accent-color:#fff}
 #af.is-signup .ahead{text-align:center;margin-bottom:12px}#af.is-signup .sub{font-size:15px}
 #af .two{grid-template-columns:minmax(0,1fr) minmax(0,1.35fr)}#af .user input{width:60%}
 #auth input{min-height:44px}
-#auth .err{color:#ff8a8a;font-size:14px;min-height:21px}
+#auth .err,#ud .err{color:#ff8a8a;font-size:14px;min-height:21px}
 #auth .ok{color:var(--gold);font-size:14px}#auth .ok:empty{display:none}
 #offline{max-width:640px;margin:12px auto 0;text-align:center;font-size:13px;padding:8px 12px;border:1px solid var(--gold);color:var(--gold);border-radius:12px}
 .link{border:0;padding:0;min-height:auto;color:var(--mute);text-decoration:underline;justify-self:center}

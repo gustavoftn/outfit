@@ -42,6 +42,8 @@ const api = DEMO ? memApi() : {
   async insert(t, row) { const { data, error } = await client.from(t).insert(row).select(COLS[t]).single(); if (error) throw error; return data },
   async update(t, id, row) { const { data, error } = await client.from(t).update(row).eq('id', id).select(COLS[t]).single(); if (error) throw error; return data },
   async remove(t, id) { const { error } = await client.from(t).delete().eq('id', id); if (error) throw error },
+  async profile() { const { data, error } = await client.from('profiles').select('username,avatar').eq('user_id', me.id).maybeSingle(); if (error) throw error; return data },
+  async saveProfile(row) { const { data, error } = await client.from('profiles').upsert({ user_id: me.id, ...row }, { onConflict: 'user_id' }).select('username,avatar').single(); if (error) throw error; return data },
 };
 function memApi() {
   const db = { pieces: [], looks: [], wears: [], plans: [] }, base = { favorite: false, occasions: [], category: '', color: null, pattern: 'Lisa', fate: null, clim: 'Qualquer', occasion: 'Casual', look_id: null };
@@ -50,6 +52,8 @@ function memApi() {
     async insert(t, row) { const r = { ...base, id: crypto.randomUUID(), created_at: new Date().toISOString(), ...row }; db[t].unshift(r); return structuredClone(r) },
     async update(t, id, row) { const r = db[t].find(x => x.id === id); Object.assign(r, row); return structuredClone(r) },
     async remove(t, id) { db[t] = db[t].filter(x => x.id !== id) },
+    async profile() { return db.profile ? { ...db.profile } : null },
+    async saveProfile(row) { db.profile = { username: null, avatar: null, ...db.profile, ...row }; return { ...db.profile } },
   };
 }
 
@@ -739,17 +743,18 @@ const authMode = () => {
 $('aswap').onclick = () => { signUp = !signUp; authMode(); (signUp ? $('afirst') : $('aemail')).focus() };
 $('af').onsubmit = async e => {
   e.preventDefault(); const email = $('aemail').value.trim(), password = $('apass').value, b = $('ago'), err = t => $('aerr').textContent = t;
-  const first = $('afirst').value.trim(), last = $('alast').value.trim(), user = $('auser').value.trim().replace(/^@/, '');
+  const first = $('afirst').value.trim(), last = $('alast').value.trim(), user = cleanUser($('auser').value);
   if (signUp && !first) return err('Digite seu nome.');
-  if (signUp && !/^[a-z0-9._]{3,30}$/i.test(user)) return err('Nome de usuário: 3 a 30 letras, números, ponto ou _.');
+  if (signUp && !USER.test(user)) return err(USER_RULE);
   if (!/^\S+@\S+\.\S+$/.test(email)) return err('Digite um e-mail válido.');
   if (password.length < 8) return err('A senha precisa ter pelo menos 8 caracteres.');
   if (signUp && password !== $('apass2').value) return err('As senhas não são iguais.');
   b.disabled = true; err('');
   try {
-    // nome de usuário ainda não é salvo no banco: só o nome completo vai para a conta
     const r = signUp ? await client.auth.signUp.email({ email, password, name: [first, last].filter(Boolean).join(' ') }) : await client.auth.signIn.email({ email, password });
     if (r?.error) throw r.error;
+    // o nome de usuário só pode ser gravado com a sessão aberta: loadProfile() salva este pendente
+    if (signUp) ls.set('of-new-user', { email: email.toLowerCase(), username: user });
     $('apass').value = $('apass2').value = ''; await enter();
   } catch (x) {
     const c = x?.code || '';
@@ -795,7 +800,9 @@ $('rf').onsubmit = async e => {
 
 const logout = async () => {
   if (!DEMO) try { await client.auth.signOut() } catch { }
-  // apaga a cópia offline e a última conta deste aparelho
+  // apaga a cópia offline, a foto (se já está no banco) e a última conta deste aparelho
+  if (profile.synced) try { localStorage.removeItem(avKey()) } catch { }
+  profile = noProfile();
   await snap.clear(); try { localStorage.removeItem('of-last-user') } catch { } setOffline(false);
   for (const k in D) D[k] = []; cur = {}; hist = []; fut = []; locks = {}; editing = null; ls.set('of-sel', {}); me = null; $('auth').hidden = false; renderView();
 };
@@ -804,29 +811,71 @@ async function enter() {
   $('auth').hidden = true;
   if (DEMO) me = { id: 'demo', name: 'Demonstração' };
   else try { const { data } = await client.auth.getSession(); me = data?.user || null } catch { me = null }
-  await loadAll();
+  profile = noProfile(); renderAvatar();
+  await Promise.all([loadAll(), loadProfile()]);
 }
 
-// ---------- foto de perfil ----------
-// Guardada só neste aparelho (localStorage), por conta. Ainda não vai para o banco.
+// ---------- perfil (nome de usuário e foto) ----------
+// Ficam na tabela profiles, uma linha por conta. A cópia no aparelho (localStorage) serve para abrir
+// rápido e sem internet, e guarda as fotos escolhidas antes de o perfil ir para o banco.
 let me = null;
+const USER = /^[a-z0-9._]{3,30}$/, USER_RULE = 'Nome de usuário: 3 a 30 letras sem acento, números, ponto ou _.', USER_TAKEN = 'Esse nome de usuário já está em uso. Escolha outro.';
+const cleanUser = v => v.trim().replace(/^@/, '').toLowerCase();
+const isTaken = e => e?.code === '23505';
+const noProfile = () => ({ username: '', synced: false });
+let profile = noProfile();
 const avKey = () => 'of-avatar:' + (me?.id || 'anon');
 const avatarSvg = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9" r="4.2"/><path d="M3.8 21.5c0-4.6 3.7-7.6 8.2-7.6s8.2 3 8.2 7.6z"/></svg>';
+const useProfile = p => { profile = { username: p?.username || '', synced: true }; if (p?.avatar) ls.set(avKey(), p.avatar); renderAvatar() };
+async function loadProfile() {
+  const id = me?.id; if (!id) return;
+  try {
+    let p = await api.profile(); if (me?.id !== id) return;
+    // foto que só existia neste aparelho: sobe para o banco
+    const local = ls.get(avKey(), null);
+    if (!p?.avatar && typeof local === 'string' && IMG.test(local)) p = await api.saveProfile({ avatar: local });
+    if (me?.id !== id) return;
+    // nome de usuário escolhido no cadastro
+    const novo = ls.get('of-new-user', null);
+    if (novo && novo.email === me.email?.toLowerCase()) {
+      if (!p?.username) try { p = await api.saveProfile({ username: novo.username }) } catch (e) { if (!isTaken(e)) throw e; toast(`@${novo.username} já está em uso. Escolha outro no Perfil.`) }
+      try { localStorage.removeItem('of-new-user') } catch { }
+    }
+    if (me?.id === id) useProfile(p);
+  } catch { /* sem conexão: segue com a cópia do aparelho e tenta de novo na próxima abertura */ }
+}
 function renderAvatar() {
   const src = ls.get(avKey(), null);
   $('avatar').innerHTML = typeof src === 'string' && IMG.test(src) ? `<img src="${src}" alt="Sua foto de perfil">` : avatarSvg;
   const name = me?.name || me?.email?.split('@')[0] || 'Você';
   $('pname2').textContent = name; $('pmail').textContent = me?.email || ''; $('pmail').hidden = !me?.email;
+  $('puser').textContent = '@' + profile.username; $('puser').hidden = !profile.username;
+  $('uedit').textContent = profile.username ? 'Trocar nome de usuário' : 'Criar nome de usuário'; $('uedit').hidden = !profile.synced;
 }
 const onAvatar = async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  if (offline) return toast(offlineMsg);
+  let avatar;
   try {
     const b = await createImageBitmap(f), n = 320, k = Math.min(b.width, b.height), c = document.createElement('canvas'); c.width = c.height = n;
     c.getContext('2d').drawImage(b, (b.width - k) / 2, (b.height - k) / 2, k, k, 0, 0, n, n);
-    ls.set(avKey(), c.toDataURL('image/jpeg', .85)); renderAvatar(); toast('Foto de perfil atualizada');
-  } catch { toast('Não consegui abrir essa imagem. Tente JPG, PNG ou WEBP.') }
+    avatar = c.toDataURL('image/jpeg', .85);
+  } catch { return toast('Não consegui abrir essa imagem. Tente JPG, PNG ou WEBP.') }
+  try { useProfile(await api.saveProfile({ avatar })); toast('Foto de perfil atualizada') }
+  catch (x) { toast('A foto não foi salva: ' + msg(x)) }
 };
 $('avfile').onchange = onAvatar; document.querySelector('[data-av]').onchange = onAvatar;
+$('uedit').onclick = () => { $('uname').value = profile.username; $('uerr').textContent = ''; $('ud').showModal(); $('uname').focus() };
+$('ucancel').onclick = () => $('ud').close();
+$('uf').onsubmit = async e => {
+  e.preventDefault(); const username = cleanUser($('uname').value), b = $('usave'), err = t => $('uerr').textContent = t;
+  if (!USER.test(username)) return err(USER_RULE);
+  if (offline) return err(offlineMsg);
+  b.disabled = true; err('');
+  try { useProfile(await api.saveProfile({ username })); $('ud').close(); toast('Nome de usuário salvo: @' + username) }
+  catch (x) { err(isTaken(x) ? USER_TAKEN : 'Não deu certo: ' + msg(x)) }
+  b.disabled = false;
+};
 
 // ---------- abertura ----------
 // A animação completa roda uma vez por sessão; nas outras vezes a tela de abertura só cobre o carregamento.
@@ -840,7 +889,7 @@ const splashOff = async () => {
 
 show(location.hash.slice(1)); authMode();
 (async () => {
-  if (DEMO) { $('auth').hidden = true; me = { id: 'demo', name: 'Demonstração' }; await (await import('./demo.js')).seed(api); await loadAll(); return splashOff() }
+  if (DEMO) { $('auth').hidden = true; me = { id: 'demo', name: 'Demonstração' }; await (await import('./demo.js')).seed(api); await Promise.all([loadAll(), loadProfile()]); return splashOff() }
   try { const { data } = await client.auth.getSession(); if (data?.session) { $('auth').hidden = true; await Promise.race([enter(), new Promise(r => setTimeout(r, 3500))]); return splashOff() } } catch { }
   await splashOff(); $('auth').hidden = false; $('aemail').focus();
 })();
