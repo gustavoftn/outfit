@@ -29,28 +29,41 @@ if (client) {
 }
 // PWA: guarda o app para abrir offline (só no site publicado, não no `npm run dev`)
 if ('serviceWorker' in navigator && import.meta.env.PROD) addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => { }));
-let offline = false;
+let offline = false, loadErr = ''; // loadErr: por que o guarda-roupa ainda não abriu
 const COLS = {
-  pieces: 'id,name,kind,category,color,pattern,fate,clim,occasions,favorite,img,created_at',
+  pieces: 'id,name,kind,category,color,pattern,fate,clim,occasions,favorite,created_at', // sem img: as fotos vêm depois, em lotes
   looks: 'id,name,items,occasion,favorite,created_at',
   wears: 'id,day,items,look_id,created_at',
   plans: 'id,day,items,look_id',
 };
 const ORDER = { pieces: 'created_at', looks: 'created_at', wears: 'day', plans: 'day' };
+// img_rev é o hash da foto (db/2026-12-22-img-rev.sql): com ele, só baixa de novo a foto que mudou.
+// Se a coluna ainda não existe no banco, o app funciona sem ela e baixa as fotos a cada abertura.
+let hasRev = true;
+const cols = t => COLS[t] + (t === 'pieces' && hasRev ? ',img_rev' : '');
 const api = DEMO ? memApi() : {
-  async list(t) { const { data, error } = await client.from(t).select(COLS[t]).order(ORDER[t], { ascending: false }); if (error) throw error; return data },
-  async insert(t, row) { const { data, error } = await client.from(t).insert(row).select(COLS[t]).single(); if (error) throw error; return data },
-  async update(t, id, row) { const { data, error } = await client.from(t).update(row).eq('id', id).select(COLS[t]).single(); if (error) throw error; return data },
+  async list(t) {
+    const { data, error } = await client.from(t).select(cols(t)).order(ORDER[t], { ascending: false });
+    if (error?.code === '42703' && t === 'pieces' && hasRev) { hasRev = false; return api.list(t) }
+    if (error) throw error; return data;
+  },
+  async photos(ids) { const { data, error } = await client.from('pieces').select('id,img').in('id', ids); if (error) throw error; return data },
+  async wipe() { for (const t of ['plans', 'wears', 'looks', 'pieces', 'profiles']) { const { error } = await client.from(t).delete().eq('user_id', me.id); if (error) throw error } },
+  async insert(t, row) { const { data, error } = await client.from(t).insert(row).select(cols(t)).single(); if (error) throw error; return data },
+  async update(t, id, row) { const { data, error } = await client.from(t).update(row).eq('id', id).select(cols(t)).single(); if (error) throw error; return data },
   async remove(t, id) { const { error } = await client.from(t).delete().eq('id', id); if (error) throw error },
   async profile() { const { data, error } = await client.from('profiles').select('username,avatar').eq('user_id', me.id).maybeSingle(); if (error) throw error; return data },
   async saveProfile(row) { const { data, error } = await client.from('profiles').upsert({ user_id: me.id, ...row }, { onConflict: 'user_id' }).select('username,avatar').single(); if (error) throw error; return data },
 };
 function memApi() {
   const db = { pieces: [], looks: [], wears: [], plans: [] }, base = { favorite: false, occasions: [], category: '', color: null, pattern: 'Lisa', fate: null, clim: 'Qualquer', occasion: 'Casual', look_id: null };
+  const lite = ({ img, ...r }) => structuredClone(r); // como no banco: a foto não vem junto
   return {
-    async list(t) { return structuredClone(db[t]) },
-    async insert(t, row) { const r = { ...base, id: crypto.randomUUID(), created_at: new Date().toISOString(), ...row }; db[t].unshift(r); return structuredClone(r) },
-    async update(t, id, row) { const r = db[t].find(x => x.id === id); Object.assign(r, row); return structuredClone(r) },
+    async list(t) { return db[t].map(lite) },
+    async photos(ids) { return db.pieces.filter(p => ids.includes(p.id)).map(({ id, img }) => ({ id, img })) },
+    async wipe() { for (const t of Object.keys(db)) db[t] = []; delete db.profile },
+    async insert(t, row) { const r = { ...base, id: crypto.randomUUID(), created_at: new Date().toISOString(), ...row }; db[t].unshift(r); return lite(r) },
+    async update(t, id, row) { const r = db[t].find(x => x.id === id); Object.assign(r, row); return lite(r) },
     async remove(t, id) { db[t] = db[t].filter(x => x.id !== id) },
     async profile() { return db.profile ? { ...db.profile } : null },
     async saveProfile(row) { db.profile = { username: null, avatar: null, ...db.profile, ...row }; return { ...db.profile } },
@@ -85,7 +98,8 @@ const $ = i => document.getElementById(i), esc = s => String(s ?? '').replace(/[
 const HEX = /^#[0-9a-f]{6}$/, IMG = /^data:image\/(png|webp|jpeg);base64,[A-Za-z0-9+/=]+$/;
 // texto alternativo: nome + categoria e cor quando o nome não diz
 const altOf = p => { const n = p.name || '', extra = [catOf(p), colorName(p.color)].filter(x => x && !n.toLowerCase().includes(x.toLowerCase())); return [n, extra.join(', ').toLowerCase()].filter(Boolean).join(', ') };
-const pic = p => `<img src="${IMG.test(p.img) ? p.img : ''}" alt="${esc(altOf(p))}" loading="lazy" decoding="async" draggable="false">`;
+// foto que ainda não chegou: loadPhotos() preenche pelo data-ph
+const pic = p => `<img ${p.img === undefined ? `data-ph="${p.id}"` : `src="${IMG.test(p.img) ? p.img : ''}"`} alt="${esc(altOf(p))}" loading="lazy" decoding="async" draggable="false">`;
 const dot = h => HEX.test(h || '') ? `<i class="dot" style="background:${h}"></i>` : '';
 const ls = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d } catch { return d } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)) } catch { } } };
 const msg = e => e?.message || String(e || 'erro');
@@ -99,14 +113,14 @@ function ago(day) {
   const n = Math.round((dayOf(iso()) - dayOf(day)) / 864e5);
   return n <= 0 ? 'hoje' : n === 1 ? 'ontem' : n < 30 ? `há ${n} dias` : shortDate(day);
 }
-const hasPhoto = p => IMG.test(p?.img || '');
-let tm; const toast = t => {
+const hasPhoto = p => !!p && (p.img === undefined || IMG.test(p.img));
+let tm; const toast = (t, ms = 3800) => {
   const el = $('toast'); el.textContent = t; el.classList.remove('out'); el.hidden = false; el.style.animation = 'none'; el.offsetWidth; el.style.animation = '';
-  clearTimeout(tm); tm = setTimeout(() => { el.classList.add('out'); tm = setTimeout(() => el.hidden = true, 220) }, 3800);
+  clearTimeout(tm); tm = setTimeout(() => { el.classList.add('out'); tm = setTimeout(() => el.hidden = true, 220) }, ms);
 };
 // animações: repete uma classe de animação num elemento
 const bump = (el, c = 'pop') => { if (!el) return; el.classList.remove(c); el.offsetWidth; el.classList.add(c); el.addEventListener('animationend', () => el.classList.remove(c), { once: true }) };
-const sure = b => { if (b.dataset.ok) return true; b.dataset.ok = 1; const t = b.textContent; b.textContent = 'Apagar mesmo?'; setTimeout(() => { delete b.dataset.ok; b.textContent = t }, 3000); return false };
+const sure = (b, onEnd) => { if (b.dataset.ok) return true; b.dataset.ok = 1; const t = b.textContent; b.textContent = 'Apagar mesmo?'; setTimeout(() => { delete b.dataset.ok; b.textContent = t; if (onEnd) onEnd() }, onEnd ? 8000 : 3000); return false };
 const opts = (list, sel) => list.map(v => `<option${v === sel ? ' selected' : ''}>${esc(v)}</option>`).join('');
 const mulberry = a => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 };
 const hash = s => [...s].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619), 2166136261);
@@ -226,7 +240,7 @@ function renderMontar() {
   const o = now(), st = $('stage'), dress = isDress(o.cima); st.querySelectorAll('.row,.acc').forEach(e => e.remove());
   st.insertAdjacentHTML('beforeend', ROWS.map(([r, label]) => {
     const p = o[r], l = rowList(r), n = l.length, hide = r === 'baixo' && dress;
-    const [act, empty] = !ready ? ['', 'Carregando…'] : n ? ['step" data-d="1', 'Escolher ' + label.toLowerCase()] : list(r).length ? ['clearf', 'Nenhuma peça para esse filtro · limpar filtros'] : ['addp', 'Adicionar ' + label.toLowerCase()];
+    const [act, empty] = !ready ? ['', waiting()] : n ? ['step" data-d="1', 'Escolher ' + label.toLowerCase()] : list(r).length ? ['clearf', 'Nenhuma peça para esse filtro · limpar filtros'] : ['addp', 'Adicionar ' + label.toLowerCase()];
     const off = n < (p ? 2 : 1) ? ' disabled' : '';
     return `<div class="row ${r}" data-r="${r}"${hide ? ' hidden' : ''}>` +
       `<button class="ar" data-a="step" data-r="${r}" data-d="-1" aria-label="${label}: anterior"${off}>${chev(0)}</button>` +
@@ -299,11 +313,17 @@ function renderRoupas() {
     (hasPhoto(p) ? `<button class="th" data-a="wear" data-id="${p.id}" aria-label="Vestir ${esc(p.name)}">${pic(p)}</button>` : `<button class="th nophoto" data-a="edit" data-id="${p.id}" aria-label="Adicionar foto de ${esc(p.name)}"><span>Sem foto<br><u>Adicionar</u></span></button>`) +
     `<div class="meta"><b>${esc(p.name)}</b><span>${dot(p.color)}${esc(colorName(p.color) || '—')} · ${esc(catOf(p))}${n ? ` · ${n}×` : ''}</span>${p.fate ? `<span class="fate">Separada para ${p.fate}</span>` : ''}</div>` +
     `<div class="row2"><button data-a="match" data-id="${p.id}">Combinar</button><button data-a="edit" data-id="${p.id}">Editar</button></div></div>` };
-  $('rgrid').innerHTML = !D.pieces.length ? '<p class="empty">Nenhuma peça ainda. Toque em “+ Peça” e fotografe suas roupas em qualquer lugar: a IA recorta o fundo.</p>' :
+  $('rgrid').innerHTML = !ready ? `<p class="empty">${waiting()}</p>` : !D.pieces.length ? '<p class="empty">Nenhuma peça ainda. Toque em “+ Peça” e fotografe suas roupas em qualquer lugar: a IA recorta o fundo.</p>' :
     !ps.length ? `<p class="empty">${RF.never && !never ? 'Todas as peças já foram usadas.' : RF.nophoto && !nophoto ? 'Todas as peças têm foto.' : 'Nenhuma peça com esses filtros.'}</p>` :
     Object.keys(GROUP).map(k => { const l = ps.filter(p => groupOf(p) === k); return l.length ? `<p class="sec">${GROUP[k]} · ${l.length}</p><div class="grid">${l.map(card).join('')}</div>` : '' }).join('');
 }
 
+// onde a peça ainda é usada: apagar deixa esses looks e dias incompletos
+function usedIn(id) {
+  const has = x => Object.values(x.items || {}).includes(id), l = D.looks.filter(has).length, d = D.plans.filter(p => p.day >= iso() && has(p)).length;
+  return [l && pl(l, 'look salvo', 'looks salvos'), d && pl(d, 'dia planejado', 'dias planejados')].filter(Boolean).join(' e ');
+}
+const missing = items => Object.values(items || {}).filter(id => id && !find(id)).length;
 // quantas vezes e quando cada look foi usado (pelo look_id ou pelas mesmas peças)
 function lookUses() {
   const m = new Map();
@@ -321,9 +341,9 @@ function renderLooks() {
   const ls2 = D.looks.filter(l => (!LF.occ || l.occasion === LF.occ) && (!LF.fav || l.favorite)).sort((a, b) => LSORT[LF.sort](a, b, lu));
   $('lcount').textContent = D.looks.length ? pl(D.looks.length, 'look', 'looks') : '';
   const used = l => { const u = lu.get(l.id); return u.n ? `Usado ${u.n === 1 ? '1 vez' : `${u.n} vezes`} · última ${ago(u.last)}` : 'Ainda não usado' };
-  $('lgrid').innerHTML = !D.looks.length ? '<p class="empty">Nenhum look salvo. Monte um e toque em “Salvar look”.</p>' : !ls2.length ? '<p class="empty">Nenhum look com esse filtro.</p>' :
+  $('lgrid').innerHTML = !ready ? `<p class="empty">${waiting()}</p>` : !D.looks.length ? '<p class="empty">Nenhum look salvo. Monte um e toque em “Salvar look”.</p>' : !ls2.length ? '<p class="empty">Nenhum look com esse filtro.</p>' :
     ls2.map(l => `<div class="lk"><button class="fav" data-a="lfav" data-id="${l.id}" aria-pressed="${l.favorite}" aria-label="${l.favorite ? 'Tirar dos favoritos' : 'Favoritar'} ${esc(l.name)}">★</button>${miniOf(l.items)}` +
-      `<div class="info"><h3>${esc(l.name)}</h3><p><span>${esc(l.occasion)}</span>${l.created_at ? `<span>Criado em ${shortDate(l.created_at)}</span>` : ''}</p><p class="used-when${lu.get(l.id).n ? '' : ' never'}">${used(l)}</p>` +
+      `<div class="info"><h3>${esc(l.name)}</h3><p><span>${esc(l.occasion)}</span>${l.created_at ? `<span>Criado em ${shortDate(l.created_at)}</span>` : ''}</p><p class="used-when${lu.get(l.id).n ? '' : ' never'}">${used(l)}</p>${missing(l.items) ? `<p class="gap">${missing(l.items) === 1 ? 'Falta 1 peça, que foi apagada' : `Faltam ${missing(l.items)} peças, que foram apagadas`}</p>` : ''}` +
       `<div class="acts"><button class="solid" data-a="load" data-id="${l.id}">Vestir</button><button data-a="editlook" data-id="${l.id}">Editar</button><button data-a="sharelook" data-id="${l.id}">Compartilhar</button><button data-a="dellook" data-id="${l.id}" class="danger">Apagar</button></div></div></div>`).join('');
 }
 
@@ -363,6 +383,18 @@ function renderSemana() {
       `<button data-a="plancur" data-day="${day}">Usar look atual</button><button data-a="planpick" data-day="${day}"${D.looks.length ? '' : ' disabled'}>Escolher look salvo</button>` +
       (plan ? `<button class="solid" data-a="planwear" data-day="${day}">Vestir</button><button class="quiet" data-a="planclear" data-day="${day}">Limpar</button>` : '') + '</div></div>';
   }).join('');
+  renderHist();
+}
+// o que foi usado, de hoje para trás: dá para registrar um dia esquecido, trocar ou apagar
+let histDays = 7;
+function renderHist() {
+  const wd = new Intl.DateTimeFormat('pt-BR', { weekday: 'short' });
+  $('hist').innerHTML = !ready ? '' : Array.from({ length: histDays }, (_, i) => {
+    const d = addDays(-i), day = iso(d), w = wornOn(day), lk = w?.look_id && D.looks.find(l => l.id === w.look_id);
+    return `<div class="day${i ? '' : ' today'}"><h3>${i ? wd.format(d).replace('.', '') : 'Hoje'}<small>${shortDate(day)}</small></h3>${w ? miniOf(w.items) : '<div class="none">Nada registrado</div>'}${lk ? `<p class="mute small">${esc(lk.name)}</p>` : ''}` +
+      `<div class="acts"><button data-a="histcur" data-day="${day}">${w ? 'Trocar pelo look atual' : 'Usei o look atual'}</button><button data-a="histpick" data-day="${day}"${D.looks.length ? '' : ' disabled'}>Escolher look salvo</button>${w ? `<button class="quiet" data-a="unwear" data-day="${day}">Apagar registro</button>` : ''}</div></div>`;
+  }).join('');
+  $('histmore').hidden = !ready;
 }
 $('wfill').onclick = async () => {
   const sug = weekSuggestions(), days = Object.keys(sug); if (!days.length) return toast('A semana já está planejada. Limpe um dia para sortear de novo.');
@@ -378,7 +410,7 @@ $('wcity').onsubmit = e => { e.preventDefault(); const q = $('wcityq').value.tri
 function renderToday() {
   const el = $('today'); if (!ready || !active().length) { el.hidden = true; return }
   const w = todayWx(), wt = w ? `<span aria-hidden="true">${wx(w.code).icon}</span> ${Math.round(w.max)}° · ` : '', worn = wornOn(iso()), plan = D.plans.find(p => p.day === iso()), items = currentItems();
-  el.innerHTML = worn ? `<span>${wt}✓ Look de hoje registrado</span>` + (sameItems(worn.items, items) ? '' : '<span class="acts"><button data-a="wearnow">Trocar pelo look atual</button></span>')
+  el.innerHTML = worn ? `<span>${wt}✓ Look de hoje registrado</span><span class="acts">${sameItems(worn.items, items) ? '' : '<button data-a="wearnow">Trocar pelo look atual</button>'}<button class="quiet" data-a="unwear" data-day="${iso()}">Desfazer</button></span>`
     : plan && !sameItems(plan.items, items) ? `<span>${wt}Você planejou um look para hoje</span><span class="acts"><button class="solid" data-a="wearplan">Vestir e registrar</button><button data-a="wearnow">Usei o atual</button></span>`
     : `<span>${wt}O que você está vestindo hoje?</span><span class="acts"><button class="solid" data-a="wearnow">Usei este look hoje</button></span>`;
   el.classList.toggle('done', !!worn); el.hidden = false;
@@ -434,7 +466,7 @@ function renderStats() {
   const byOcc = {}; for (const l of D.looks) byOcc[l.occasion] = (byOcc[l.occasion] || 0) + 1;
   renderAvatar();
   $('kpis').innerHTML = `<div class="kpis"><div class="kpi"><b>${P.length}</b><span>${P.length === 1 ? 'peça' : 'peças'}</span></div><div class="kpi"><b>${fmt(combos2)}</b><span>${combos2 === 1 ? 'combinação possível' : 'combinações possíveis'}</span></div><div class="kpi"><b>${D.looks.length}</b><span>${D.looks.length === 1 ? 'look salvo' : 'looks salvos'}</span></div><div class="kpi"><b>${days}</b><span>${days === 1 ? 'dia com look registrado' : 'dias com look registrado'}</span></div></div>`;
-  $('stats').innerHTML = !P.length ? '<p class="empty">Adicione peças para ver os números do seu guarda-roupa.</p>' :
+  $('stats').innerHTML = !ready ? `<p class="empty">${waiting()}</p>` : !P.length ? '<p class="empty">Adicione peças para ver os números do seu guarda-roupa.</p>' :
     `<div class="panels"><div class="panel"><h3>Cores predominantes</h3>${bars(Object.entries(byColor).sort((a, b) => b[1] - a[1]).map(([k, v]) => [k, v, colorHex(k)]), true)}</div>` +
     `<div class="panel"><h3>Por categoria</h3>${bars(Object.entries(byCat).sort((a, b) => b[1] - a[1]))}</div>` +
     `<div class="panel"><h3>Mais usadas</h3>${top.length ? top.map(p => `<div class="used">${pic(p)}<span>${esc(p.name)}</span><em class="mute">${u.get(p.id)}×</em></div>`).join('') : '<p class="mute">Registre o que você vestiu pelo atalho no topo do montador ou ligue o lembrete diário aqui embaixo.</p>'}</div>` +
@@ -447,11 +479,13 @@ function renderStats() {
 
 // ---------- ações ----------
 // guarda a última cópia neste aparelho (para abrir sem internet), sem travar a tela
-let pt; const persist = () => { if (DEMO || offline || !me?.id) return; clearTimeout(pt); pt = setTimeout(() => snap.set(me.id, D), 800) };
+let pt; const persist = () => { if (DEMO || offline || !me?.id) return; clearTimeout(pt); pt = setTimeout(() => snap.set(me.id, { ...D, pieces: D.pieces.map(({ img, ...p }) => p) }), 800) };
 const offlineMsg = 'Sem internet: dá para ver tudo, mas mudanças só quando a conexão voltar.';
 async function save(t, row, id) {
   if (offline) { toast(offlineMsg); return null }
-  try { const r = id ? await api.update(t, id, row) : await api.insert(t, row); D[t] = [r, ...D[t].filter(x => x.id !== r.id)]; renderView(); persist(); return r }
+  try { const r = id ? await api.update(t, id, row) : await api.insert(t, row);
+    if (t === 'pieces') { r.img = row.img ?? find(id)?.img; if (row.img && !DEMO) snap.putPhotos([{ id: r.id, rev: r.img_rev, img: r.img }]) }
+    D[t] = [r, ...D[t].filter(x => x.id !== r.id)]; renderView(); persist(); return r }
   catch (e) { toast('Não foi possível salvar: ' + msg(e)); return null }
 }
 async function del(t, id) {
@@ -463,8 +497,9 @@ async function setPlan(day, items, look_id = null) {
   const p = D.plans.find(x => x.day === day);
   if (await save('plans', { day, items, look_id }, p?.id)) toast('Dia planejado');
 }
-let pickDay = null;
+let pickDay = null, pickWear = false; // pickWear: o look escolhido vai para o histórico, não para o plano
 const A = {
+  retry() { enter() },
   step(b) { step(b.dataset.r, +b.dataset.d) },
   addp(b) { openP(null, b.dataset.r) },
   guide() { go('roupas'); $('guide').scrollIntoView({ block: 'start' }) },
@@ -485,12 +520,16 @@ const A = {
   sharelook(b) { const l = D.looks.find(x => x.id === b.dataset.id); shareImage(l.items, b, l) },
   async dellook(b) { if (sure(b)) await del('looks', b.dataset.id) },
   plancur(b) { setPlan(b.dataset.day, currentItems()) },
+  histcur(b) { registerWear(currentItems(), b.dataset.day) },
+  histpick(b) { A.planpick(b); pickWear = true },
+  histmore() { histDays += 14; renderHist() },
+  async unwear(b) { if (sure(b)) await unwear(b.dataset.day) },
   planpick(b) {
-    pickDay = b.dataset.day;
+    pickDay = b.dataset.day; pickWear = false;
     $('picklist').innerHTML = D.looks.map(l => `<button data-a="pickone" data-id="${l.id}">${miniOf(l.items)}<span>${esc(l.name)}</span></button>`).join('');
     $('pickd').showModal();
   },
-  async pickone(b) { const l = D.looks.find(x => x.id === b.dataset.id); $('pickd').close(); await setPlan(pickDay, l.items, l.id) },
+  async pickone(b) { const l = D.looks.find(x => x.id === b.dataset.id); $('pickd').close(); await (pickWear ? registerWear(l.items, pickDay, l.id) : setPlan(pickDay, l.items, l.id)) },
   planwear(b) { const p = D.plans.find(x => x.day === b.dataset.day); setCur(loadItems(p.items), { cima: 'in-r', baixo: 'in-r', pes: 'in-r' }); go('montar') },
   async plansug(b) { const r = weekSuggestions()[b.dataset.day]; if (r) await setPlan(b.dataset.day, itemsOf(r.o)) },
   plannext(b) { const d = b.dataset.day; salt[d] = (salt[d] || 0) + 1; renderSemana() },
@@ -498,7 +537,7 @@ const A = {
   wearnow() { registerWear(currentItems()) },
   wearplan() { const p = D.plans.find(x => x.day === iso()); if (!p) return; setCur(loadItems(p.items), { cima: 'in-r', baixo: 'in-r', pes: 'in-r' }); registerWear(normItems(p.items)) },
   async fate(b) { const p = find(b.dataset.id), f = b.dataset.f || null; if (await save('pieces', { fate: f }, p.id)) toast(f ? `${p.name} separada para ${f}. Ela não entra mais nos sorteios.` : `${p.name} voltou para o guarda-roupa`) },
-  async gone(b) { if (sure(b)) await del('pieces', b.dataset.id) },
+  async gone(b) { const w = usedIn(b.dataset.id); if (sure(b, w && (() => { }))) await del('pieces', b.dataset.id); else if (w) toast(`Esta peça está em ${w}. Se apagar, ela some de lá.`, 8000) },
   async planclear(b) { const p = D.plans.find(x => x.day === b.dataset.day); if (p) await del('plans', p.id) },
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b && !b.disabled) A[b.dataset.a]?.(b) });
@@ -541,11 +580,16 @@ $('sf').onsubmit = async e => {
 };
 // um registro por dia: tocar de novo troca o look registrado em vez de duplicar
 const wornOn = day => D.wears.find(w => w.day === day);
-async function registerWear(items, day = iso()) {
+const dayText = day => day === iso() ? 'hoje' : shortDate(day);
+async function registerWear(items, day = iso(), look_id) {
   const look = editing && sameItems(editing.items, items) ? editing : D.looks.find(l => sameItems(l.items, items)), prev = wornOn(day);
-  const r = await save('wears', { day, items, look_id: look?.id || null }, prev?.id);
-  if (r) { bump($('stage'), 'saved'); toast(prev ? 'Look de hoje atualizado' : 'Registrado: você usou esse look hoje') }
+  const r = await save('wears', { day, items, look_id: look_id || look?.id || null }, prev?.id);
+  if (r) { bump($('stage'), 'saved'); toast(`${prev ? 'Registro atualizado' : 'Look registrado'}: ${dayText(day)}`) }
   return r;
+}
+async function unwear(day) {
+  for (const w of D.wears.filter(w => w.day === day)) if (!await del('wears', w.id)) return;
+  toast(`Registro apagado: ${dayText(day)}`);
 }
 $('wore').onclick = () => registerWear(currentItems());
 // ---------- compartilhar: imagem para stories (1080×1920) com a marca ----------
@@ -610,6 +654,7 @@ let shared = null;
 async function shareImage(items, btn, look) {
   const label = btn.textContent; btn.disabled = true; btn.textContent = 'Gerando…';
   try {
+    await needPhotos(Object.values(items));
     const c = await storyCanvas(items, look), bl = await new Promise(r => c.toBlob(r, 'image/png'));
     const slug = (look?.name || 'look-do-dia').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'look';
     if (shared) URL.revokeObjectURL(shared.url);
@@ -625,7 +670,9 @@ $('shdl').onclick = () => { const a = document.createElement('a'); a.href = shar
 $('shclose').onclick = () => $('shd').close();
 
 // ---------- cadastro de peças com recorte e cor ----------
-let thumbs = [], ed = null, files = [], bmp = null, blob = null, url = '', mode = 'ia', busy = '', gen = 0, detected = null;
+let thumbs = [], ed = null, files = [], bmp = null, blob = null, url = '', mode = 'ia', busy = '', gen = 0, detected = null, numFrom = 0; // numFrom: fotos do lote já numeradas
+// aviso dentro do diálogo (o toast fica atrás dele)
+const note = t => { $('pnote').textContent = t || ''; $('pnote').hidden = !t };
 $('pcat').innerHTML = Object.keys(CATS).map(k => `<optgroup label="${GROUP[k]}">${opts(CATS[k])}</optgroup>`).join('');
 $('pcol').innerHTML = '<option value="">Automática</option>' + opts(COLORS.map(c => c[0]));
 $('ppat').innerHTML = opts(PATTERNS);
@@ -638,7 +685,7 @@ const preview = () => {
   $('bgrow').hidden = !bmp; $('tolrow').hidden = mode !== 'liso';
   document.querySelectorAll('#cutmode [data-m]').forEach(b => b.setAttribute('aria-pressed', b.dataset.m === mode));
   $('many').hidden = files.length < 2;
-  if (files.length > 1) $('many').innerHTML = `<span class="thumbs">${thumbs.map((u, i) => `<img src="${u}" alt="Foto ${i + 1}">`).join('')}</span><span>${files.length} fotos: cada uma vira uma peça com a mesma categoria e o recorte escolhido. A cor é detectada em cada uma. Os nomes ficam “${esc(($('pname').value.trim() || $('pcat').value))} 1”, “… 2” e assim por diante.</span>`;
+  if (files.length > 1) $('many').innerHTML = `<span class="thumbs">${thumbs.map((u, i) => `<img src="${u}" alt="Foto ${i + 1}">`).join('')}</span><span>${files.length} fotos: cada uma vira uma peça com a mesma categoria e o recorte escolhido. A cor é detectada em cada uma. Os nomes ficam “${esc(($('pname').value.trim() || $('pcat').value))} ${numFrom + 1}”, “… ${numFrom + 2}” e assim por diante.</span>`;
   $('psave').disabled = !!busy;
 };
 const status = t => { busy = t; preview() };
@@ -647,7 +694,7 @@ function openP(p, r) {
   ed = p || null; files = []; thumbs.forEach(u => URL.revokeObjectURL(u)); thumbs = []; bmp = blob = null; detected = null; $('photo').value = $('cam').value = ''; $('dt').textContent = p ? 'Editar peça' : 'Nova peça';
   $('pname').value = p?.name || ''; $('pcat').value = p ? catOf(p) : (CATS[r] || CATS.cima)[0]; $('ppat').value = p?.pattern || 'Lisa'; $('pclim').value = p?.clim || 'Qualquer'; $('pfav').checked = !!p?.favorite;
   $('pcol').value = ''; document.querySelectorAll('#pocc [data-o]').forEach(b => b.setAttribute('aria-pressed', !!p?.occasions?.includes(b.dataset.o)));
-  $('pdel').hidden = !p; busy = ''; preview(); swatch();
+  $('pdel').hidden = !p; delete $('pdel').dataset.ok; $('pdel').textContent = 'Apagar peça'; note(''); numFrom = 0; busy = ''; preview(); swatch();
   if (!$('dlg').open) $('dlg').showModal();
 }
 $('add').onclick = () => openP(); $('pcancel').onclick = () => $('dlg').close();
@@ -679,13 +726,24 @@ $('pf').onsubmit = async e => {
   const occasions = [...document.querySelectorAll('#pocc [aria-pressed=true]')].map(x => x.dataset.o), chosen = $('pcol').value ? colorHex($('pcol').value) : null;
   try {
     if (files.length > 1) {
-      let n = 0;
-      for (const f of files) {
-        b.textContent = `Salvando ${++n} de ${files.length}…`;
-        const img = await dataUrl(await cut(await createImageBitmap(f), mode, +$('tol').value, status)), color = chosen || await dominant(img).catch(() => null);
-        if (!await save('pieces', { name: base + ' ' + n, kind, category, pattern, clim, favorite, occasions, color, img })) break;
+      const all = files, left = []; let ok = 0, bad = 0, i = 0; note('');
+      for (; i < all.length; i++) {
+        b.textContent = `Salvando ${i + 1} de ${all.length}…`;
+        let img, color, photo;
+        try { photo = await createImageBitmap(all[i]) } catch { bad++; continue }
+        try { img = await dataUrl(await cut(photo, mode, +$('tol').value, status)); color = chosen || await dominant(img).catch(() => null) } catch { left.push(all[i]); continue }
+        if (!await save('pieces', { name: `${base} ${numFrom + 1}`, kind, category, pattern, clim, favorite, occasions, color, img })) break;
+        ok++; numFrom++;
       }
-      status(''); $('dlg').close(); toast(files.length + ' peças adicionadas');
+      // o banco recusou ou a internet caiu: esta foto e as seguintes ficam para tentar de novo
+      left.push(...all.slice(i)); status('');
+      const count = `${ok} de ${all.length} ${all.length === 1 ? 'peça salva' : 'peças salvas'}.`, unread = bad ? ` ${pl(bad, 'foto não abriu', 'fotos não abriram')} (use JPG, PNG ou WEBP).` : '';
+      if (!left.length) { $('dlg').close(); toast(bad ? count + unread : `${ok} peças adicionadas`, bad ? 8000 : undefined) }
+      else {
+        note(`${count}${unread} ${left.length === 1 ? 'A que falta continua' : `As ${left.length} que faltam continuam`} aqui: toque em Salvar para tentar de novo.`);
+        if (left.length === 1) $('pname').value = `${base} ${numFrom + 1}`;
+        b.textContent = 'Salvar'; await useFiles(left);
+      }
     } else {
       if (!blob && !ed) { toast('Escolha ou tire uma foto da peça.'); b.disabled = false; return }
       const row = { name: base, kind, category, pattern, clim, favorite, occasions, color: chosen || detected || ed?.color || null };
@@ -696,22 +754,73 @@ $('pf').onsubmit = async e => {
   } catch (x) { status(''); toast('A foto não foi salva: ' + msg(x)) }
   b.disabled = false; b.textContent = 'Salvar';
 };
-$('pdel').onclick = async e => { if (!sure(e.target)) return; if (await del('pieces', ed.id)) $('dlg').close() };
+$('pdel').onclick = async e => {
+  const w = usedIn(ed.id);
+  if (!sure(e.target, w && (() => note('')))) return note(w && `Esta peça está em ${w}. Se apagar, ela some de lá.`);
+  note(''); 
+  if (await del('pieces', ed.id)) $('dlg').close();
+};
 $('pickclose').onclick = () => $('pickd').close();
 
 // ---------- carregar ----------
+let loadGen = 0;
+// ---------- fotos ----------
+// A lista de peças chega sem as fotos, para o app abrir logo. Depois elas vêm em lotes, começando pelo
+// look na tela, e ficam guardadas no aparelho.
+const PH_BATCH = 8;
+function attach(pieces, list) { const m = new Map(list.map(k => [k.id, k.img])); for (const p of pieces) if (p.img === undefined && m.has(p.id)) p.img = m.get(p.id) }
+async function fetchPhotos(ids) {
+  const got = await api.photos(ids), keep = [];
+  for (const { id, img } of got) {
+    const p = find(id); if (!p || p.img !== undefined) continue;
+    p.img = img || ''; keep.push({ id, rev: p.img_rev, img: p.img });
+    if (IMG.test(p.img)) document.querySelectorAll(`img[data-ph="${id}"]`).forEach(i => { i.src = p.img; i.removeAttribute('data-ph') });
+  }
+  if (!DEMO && keep.length) snap.putPhotos(keep);
+}
+const noPhotoYet = () => D.pieces.filter(p => p.img === undefined);
+async function loadPhotos(g) {
+  const first = new Set(Object.values(currentItems())); let tries = 0;
+  for (let todo; g === loadGen && (todo = noPhotoYet()).length;) {
+    const ids = todo.sort((a, b) => first.has(b.id) - first.has(a.id)).slice(0, PH_BATCH).map(p => p.id);
+    try { await fetchPhotos(ids); tries = 0; for (const id of ids) { const p = find(id); if (p && p.img === undefined) p.img = '' } }
+    catch { if (++tries > 2) { if (g === loadGen) toast('Algumas fotos não carregaram. Feche e abra o app para tentar de novo.', 6000); return } await new Promise(r => setTimeout(r, 2000 * tries)) }
+  }
+  if (g !== loadGen) return;
+  if (!DEMO) snap.prune(D.pieces.map(p => p.id));
+  if (view === 'roupas' && D.pieces.some(p => !hasPhoto(p))) renderRoupas(); // peças que não têm foto mesmo
+}
+// para compartilhar ou baixar os dados, espera as fotos que faltam
+async function needPhotos(ids) {
+  const miss = noPhotoYet().map(p => p.id).filter(id => ids.includes(id));
+  for (let i = 0; i < miss.length; i += PH_BATCH) await fetchPhotos(miss.slice(i, i + PH_BATCH));
+}
+const SLOW = 15000;
+const waiting = () => loadErr ? 'Guarda-roupa não carregado' : 'Carregando…';
+function setLoadErr(t) {
+  loadErr = t; let b = $('loaderr');
+  if (!t) return b?.remove();
+  if (!b) { document.querySelector('main').insertAdjacentHTML('afterbegin', '<div id="loaderr" class="banner" role="alert"></div>'); b = $('loaderr') }
+  b.innerHTML = `<span>${esc(t)}</span><span class="acts"><button class="solid" data-a="retry">Tentar de novo</button></span>`;
+}
 async function loadAll() {
-  ready = false; renderView();
+  const g = ++loadGen; ready = false; setLoadErr(''); renderView();
+  // conexão lenta: oferece tentar de novo, mas continua esperando a resposta
+  const slow = setTimeout(() => { if (g === loadGen) { setLoadErr('Seu guarda-roupa está demorando para abrir.'); renderView() } }, SLOW);
   try {
     const r = await Promise.all(['pieces', 'looks', 'wears', 'plans'].map(t => api.list(t)));
-    [D.pieces, D.looks, D.wears, D.plans] = r; ready = true; setOffline(false); persist();
+    const kept = DEMO ? [] : await snap.photos();
+    if (g !== loadGen) return;
+    if (hasRev) attach(r[0], kept.filter(k => k.rev && k.rev === r[0].find(p => p.id === k.id)?.img_rev));
+    [D.pieces, D.looks, D.wears, D.plans] = r; ready = true; setLoadErr(''); setOffline(false); persist();
     const n = normItems(cur); for (const [s] of EXTRAS) if (slotOf(find(cur[s])) !== s) cur[s] = n[s] ?? null;
   } catch (e) {
     const s = !DEMO && me?.id ? await snap.get(me.id) : null;
-    if (s?.data) { Object.assign(D, s.data); ready = true; setOffline(true, s.at) }
-    else toast('Erro ao abrir: ' + msg(e));
-  }
-  renderView(); if (!offline) { fillColors(); loadWx() } scheduleReminder();
+    if (g !== loadGen) return;
+    if (s?.data) { attach(s.data.pieces, await snap.photos()); for (const p of s.data.pieces) p.img ??= ''; Object.assign(D, s.data); ready = true; setLoadErr(''); setOffline(true, s.at) }
+    else { console.error(e); setLoadErr(navigator.onLine ? 'Não consegui abrir seu guarda-roupa. Suas peças não foram apagadas.' : 'Sem internet, e este aparelho ainda não tem uma cópia do seu guarda-roupa.') }
+  } finally { clearTimeout(slow) }
+  renderView(); if (ready && !offline) { loadPhotos(g).then(() => g === loadGen && fillColors()); loadWx() } scheduleReminder();
 }
 function setOffline(on, at) {
   offline = on; let b = $('offline');
@@ -720,7 +829,7 @@ function setOffline(on, at) {
   b.textContent = `Sem internet · cópia salva neste aparelho em ${new Date(at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}. Mudanças voltam quando a conexão voltar.`;
 }
 // conexão voltou: recarrega do banco
-addEventListener('online', () => { if (offline && me) enter() });
+addEventListener('online', () => { if ((offline || loadErr) && $('auth').hidden) enter() });
 
 // peças antigas sem cor: detecta e salva aos poucos
 async function fillColors() {
@@ -762,6 +871,17 @@ $('af').onsubmit = async e => {
   }
   b.disabled = false;
 };
+// Google: sai do site e volta para cá com a sessão pronta (a abertura do app lê com getSession)
+$('agoogle').onclick = async () => {
+  const b = $('agoogle'), err = t => $('aerr').textContent = t; err('');
+  if (DEMO) return err('Indisponível na demonstração.');
+  b.disabled = true;
+  try {
+    const back = location.origin + '/', r = await client.auth.signIn.social({ provider: 'google', callbackURL: back, errorCallbackURL: back + '?login=google' });
+    if (r?.error) throw r.error;
+  } catch (x) { err('Não consegui abrir o login do Google: ' + msg(x)); b.disabled = false }
+};
+addEventListener('pageshow', () => $('agoogle').disabled = false);
 // ---------- recuperar senha ----------
 // 1) "Esqueci minha senha" manda um e-mail (Neon Auth) com um link de volta para este site.
 // 2) O link abre o app com ?token=…; o formulário #rf grava a senha nova.
@@ -782,6 +902,10 @@ const resetQ = new URLSearchParams(location.search), resetToken = resetQ.get('to
 const showReset = on => { $('rf').hidden = !on; $('af').hidden = on; if (on) $('rpass').focus() };
 const clearQuery = () => history.replaceState(null, '', location.pathname + location.hash);
 if (resetQ.get('error') === 'INVALID_TOKEN') { clearQuery(); setTimeout(() => { $('aerr').textContent = 'Esse link de nova senha expirou ou já foi usado. Peça outro em “Esqueci minha senha”.' }) }
+if (resetQ.get('login') === 'google') {
+  const c = resetQ.get('error') || ''; clearQuery();
+  setTimeout(() => { $('aerr').textContent = /not_linked/i.test(c) ? 'Já existe uma conta com esse e-mail. Entre com e-mail e senha.' : /denied|cancel/i.test(c) ? 'O login com Google foi cancelado.' : 'O login com Google não deu certo. Tente de novo.' });
+}
 if (resetToken) showReset(true);
 $('rback').onclick = () => { clearQuery(); showReset(false); $('aemail').focus() };
 $('rf').onsubmit = async e => {
@@ -804,7 +928,7 @@ const logout = async () => {
   if (profile.synced) try { localStorage.removeItem(avKey()) } catch { }
   profile = noProfile();
   await snap.clear(); try { localStorage.removeItem('of-last-user') } catch { } setOffline(false);
-  for (const k in D) D[k] = []; cur = {}; hist = []; fut = []; locks = {}; editing = null; ls.set('of-sel', {}); me = null; $('auth').hidden = false; renderView();
+  loadGen++; ready = false; setLoadErr(''); for (const k in D) D[k] = []; cur = {}; hist = []; fut = []; locks = {}; editing = null; ls.set('of-sel', {}); me = null; $('auth').hidden = false; renderView();
 };
 $('logout').onclick = logout; $('logout2').onclick = logout;
 async function enter() {
@@ -875,6 +999,62 @@ $('uf').onsubmit = async e => {
   try { useProfile(await api.saveProfile({ username })); $('ud').close(); toast('Nome de usuário salvo: @' + username) }
   catch (x) { err(isTaken(x) ? USER_TAKEN : 'Não deu certo: ' + msg(x)) }
   b.disabled = false;
+};
+
+// ---------- conta: trocar senha, baixar dados, excluir ----------
+const wrongPass = e => /invalid.?(credentials|password)|invalid email or password/i.test((e?.code || '') + ' ' + msg(e));
+$('cpass').onclick = () => { $('cpf').reset(); $('cperr').textContent = ''; $('cpd').showModal() };
+$('cpcancel').onclick = () => $('cpd').close();
+$('cpf').onsubmit = async e => {
+  e.preventDefault(); const cur = $('cpold').value, p1 = $('cpnew').value, b = $('cpsave'), err = t => $('cperr').textContent = t;
+  if (DEMO) return err('Indisponível na demonstração.');
+  if (offline) return err(offlineMsg);
+  if (!cur) return err('Digite sua senha atual.');
+  if (p1.length < 8) return err('A senha nova precisa ter pelo menos 8 caracteres.');
+  if (p1 !== $('cpnew2').value) return err('As senhas novas não são iguais.');
+  b.disabled = true; err('');
+  try {
+    const r = await client.auth.changePassword({ currentPassword: cur, newPassword: p1, revokeOtherSessions: true }); if (r?.error) throw r.error;
+    $('cpf').reset(); $('cpd').close(); toast('Senha trocada. Os outros aparelhos saíram da conta.');
+  } catch (x) {
+    const c = (x?.code || '') + msg(x);
+    err(/credential.account|identity_not_found/i.test(c) ? 'Esta conta entra com o Google e não tem senha. Para criar uma, saia e use “Esqueci minha senha”.' : wrongPass(x) ? 'A senha atual está errada.' : 'Não deu certo: ' + msg(x));
+  }
+  b.disabled = false;
+};
+$('cdata').onclick = async () => {
+  if (!ready) return toast(waiting());
+  const b = $('cdata'); b.disabled = true; b.textContent = 'Preparando…';
+  try {
+    if (!offline) await needPhotos(D.pieces.map(p => p.id));
+    const data = { exportado_em: new Date().toISOString(), conta: { nome: me?.name, email: me?.email, usuario: profile.username || null, foto: ls.get(avKey(), null) }, pecas: D.pieces.map(({ img_rev, ...p }) => p), looks: D.looks, usados: D.wears, planejados: D.plans };
+    const a = document.createElement('a'), u = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+    a.href = u; a.download = `outfit-dados-${iso()}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(u), 10000); toast('Dados baixados');
+  } catch (x) { toast('Não consegui baixar os dados: ' + msg(x)) }
+  b.disabled = false; b.textContent = 'Baixar meus dados';
+};
+let needPass = true; // conta só do Google não tem senha para confirmar
+$('cdel').onclick = async () => {
+  $('delf').reset(); $('delerr').textContent = ''; needPass = !DEMO; $('deld').showModal();
+  if (!DEMO) try { const { data } = await client.auth.listAccounts(); if (data?.length && !data.some(a => (a.providerId || a.provider) === 'credential')) needPass = false } catch { }
+  $('delpassl').hidden = !needPass;
+};
+$('delcancel').onclick = () => $('deld').close();
+$('delf').onsubmit = async e => {
+  e.preventDefault(); const b = $('delgo'), password = $('delpass').value, err = t => $('delerr').textContent = t;
+  if (offline) return err(offlineMsg);
+  if ($('delword').value.trim().toUpperCase() !== 'EXCLUIR') return err('Digite EXCLUIR para confirmar.');
+  if (needPass && !password) return err('Digite sua senha.');
+  b.disabled = true; b.textContent = 'Excluindo…'; err('');
+  try {
+    if (needPass) try { const r = await client.auth.signIn.email({ email: me.email, password }); if (r?.error) throw r.error } catch (x) { throw wrongPass(x) ? Error('senha errada. Nada foi apagado.') : x }
+    loadGen++; await api.wipe();
+    // os dados já saíram; se o servidor recusar excluir o login, avisa em vez de dizer que deu tudo certo
+    let left = '';
+    if (!DEMO) try { const r = await client.auth.deleteUser(needPass ? { password } : {}); if (r?.error) throw r.error; if (r?.data?.success === false) throw Error('recusado') } catch (x) { console.error(x); left = 'Seus dados foram apagados, mas o servidor não excluiu o seu login (nome e e-mail).' }
+    profile.synced = true; $('deld').close(); await logout(); $('aok').textContent = left || 'Conta excluída. Seus dados foram apagados.';
+  } catch (x) { err('Não deu certo: ' + msg(x)) }
+  b.disabled = false; b.textContent = 'Excluir para sempre';
 };
 
 // ---------- abertura ----------
