@@ -23,7 +23,7 @@ Instale as dependências com `npm install`. Os modos **Fundo liso** e **Sem reco
 
 ## Instalar no celular e usar offline
 
-O app é um PWA: no celular, "Adicionar à tela inicial" instala o Outfit (o manifest e os ícones vêm do PR da logo). O service worker (`public/sw.js`) guarda a página, o JS, o CSS e as fontes. A última cópia do guarda-roupa fica no IndexedDB do aparelho, por conta, e é apagada ao sair. Sem internet, o app abre essa cópia só para leitura; ao voltar a conexão, recarrega do banco.
+O app é um PWA: no celular, "Adicionar à tela inicial" instala o Outfit (o manifest e os ícones vêm do PR da logo). O service worker (`public/sw.js`) guarda a página, o JS, o CSS e as fontes. A última cópia do guarda-roupa fica no IndexedDB do aparelho, por conta, e é apagada ao sair. As fotos são guardadas à parte: a lista abre primeiro e as fotos chegam em lotes. Com a coluna `img_rev` (`db/2026-12-22-img-rev.sql`), só baixa de novo a foto que mudou. Sem internet, o app abre essa cópia só para leitura; ao voltar a conexão, recarrega do banco.
 
 O service worker só é registrado no build (`npm run build && npm run preview`), não no `npm run dev`.
 
@@ -31,6 +31,9 @@ O service worker só é registrado no build (`npm run build && npm run preview`)
 
 - Cada tabela (`pieces`, `looks`, `wears`, `plans`) tem RLS ligado com a política `user_id = auth.user_id()` para o papel `authenticated`, e o papel `anonymous` não tem acesso. `user_id` é preenchido pelo próprio banco.
 - "Esqueci minha senha" manda um link pelo Neon Auth; o link volta para o site com `?token=` e abre a tela de senha nova. O endereço precisa estar nas origens confiáveis do Neon Auth.
+
+- "Entrar com Google" usa por enquanto as chaves compartilhadas do Neon, que servem só para teste. Antes de abrir o app para outras pessoas, cadastre as suas em Neon > Settings > Auth.
+- No Perfil dá para trocar a senha, baixar os dados (JSON com as fotos) e excluir a conta.
 
 ## Tecnologias
 

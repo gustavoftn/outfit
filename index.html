@@ -31,6 +31,7 @@
  <label class="signup" hidden>Confirmar senha<input id="apass2" type="password" autocomplete="new-password" minlength="8"></label>
  <p class="err" id="aerr" role="alert"></p>
  <button class="solid" id="ago">Entrar</button>
+ <button type="button" id="agoogle"><svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.2C12.4 13.7 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.9 24.6c0-1.6-.1-3.1-.4-4.6H24v9.1h12.9c-.6 3-2.3 5.5-4.8 7.2l7.7 6c4.5-4.2 7.1-10.4 7.1-17.7z"/><path fill="#FBBC05" d="M10.5 28.6A14.5 14.5 0 0 1 9.8 24c0-1.6.3-3.2.7-4.6l-7.9-6.2A24 24 0 0 0 0 24c0 3.9.9 7.5 2.6 10.8z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.7-6c-2.2 1.5-4.9 2.3-8.2 2.3-6.3 0-11.6-4.2-13.5-9.9l-7.9 6.2C6.5 42.6 14.6 48 24 48z"/></svg>Entrar com Google</button>
  <button type="button" class="link" id="aswap">Criar conta</button>
  <button type="button" class="link" id="aforgot">Esqueci minha senha</button>
  <p class="ok" id="aok" role="status"></p>
@@ -108,6 +109,9 @@
   <form id="wcity" class="cityf"><input id="wcityq" type="search" placeholder="Cidade para a previsão" aria-label="Cidade para a previsão" maxlength="60"><button>Ver previsão</button></form>
  </div>
  <div id="week" class="week"></div>
+ <div class="head"><h2>O que você usou</h2><p class="mute">Registre um dia que esqueceu, troque ou apague. As estatísticas do Perfil usam estes registros.</p></div>
+ <div id="hist" class="week hist"></div>
+ <button id="histmore" class="more" data-a="histmore" hidden>Ver dias anteriores</button>
 </section>
 
 <section id="v-perfil" class="view" hidden>
@@ -117,6 +121,8 @@
  </div>
  <div class="head"><h2>Números</h2></div><div id="kpis"></div>
  <div id="stats"></div>
+ <div class="head"><h2>Conta</h2></div>
+ <div class="acts"><button id="cpass">Trocar senha</button><button id="cdata">Baixar meus dados</button><button id="cdel" class="danger">Excluir conta</button></div>
  <button id="logout2" class="exit" aria-label="Sair da conta" title="Sair"><svg viewBox="0 0 24 24"><path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9"/></svg></button>
 </section>
 </main>
@@ -149,6 +155,20 @@
 <label>Nome de usuário<input id="uname" autocomplete="username" maxlength="31" autocapitalize="none" spellcheck="false" aria-describedby="uerr"></label>
 <p class="err" id="uerr" role="alert"></p>
 <div class="acts"><button class="solid" id="usave">Salvar</button><button type="button" id="ucancel">Cancelar</button></div></form></dialog>
+
+<dialog id="cpd" aria-labelledby="cpt"><form id="cpf" novalidate><h2 id="cpt">Trocar senha</h2>
+<label>Senha atual<input id="cpold" type="password" autocomplete="current-password"></label>
+<label>Senha nova<input id="cpnew" type="password" autocomplete="new-password" minlength="8"></label>
+<label>Confirmar senha nova<input id="cpnew2" type="password" autocomplete="new-password" minlength="8"></label>
+<p class="err" id="cperr" role="alert"></p>
+<div class="acts"><button class="solid" id="cpsave">Salvar</button><button type="button" id="cpcancel">Cancelar</button></div></form></dialog>
+
+<dialog id="deld" aria-labelledby="delt"><form id="delf" novalidate><h2 id="delt">Excluir conta</h2>
+<p class="mute">Apaga para sempre suas peças, fotos, looks, planos, registros e perfil. Não dá para desfazer. Se quiser guardar uma cópia, use antes “Baixar meus dados”.</p>
+<label>Digite EXCLUIR para confirmar<input id="delword" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+<label id="delpassl">Sua senha<input id="delpass" type="password" autocomplete="current-password"></label>
+<p class="err" id="delerr" role="alert"></p>
+<div class="acts"><button class="danger" id="delgo">Excluir para sempre</button><button type="button" id="delcancel">Cancelar</button></div></form></dialog>
 
 <dialog id="pickd" aria-labelledby="pt"><div class="stack"><h2 id="pt">Escolher look</h2><div id="picklist" class="picklist"></div><button id="pickclose">Fechar</button></div></dialog>
 <dialog id="shd" class="share" aria-labelledby="sht"><div class="stack"><h2 id="sht">Compartilhar look</h2>

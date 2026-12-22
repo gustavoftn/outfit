@@ -31,26 +31,39 @@ if (client) {
 if ('serviceWorker' in navigator && import.meta.env.PROD) addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => { }));
 let offline = false, loadErr = ''; // loadErr: por que o guarda-roupa ainda não abriu
 const COLS = {
-  pieces: 'id,name,kind,category,color,pattern,fate,clim,occasions,favorite,img,created_at',
+  pieces: 'id,name,kind,category,color,pattern,fate,clim,occasions,favorite,created_at', // sem img: as fotos vêm depois, em lotes
   looks: 'id,name,items,occasion,favorite,created_at',
   wears: 'id,day,items,look_id,created_at',
   plans: 'id,day,items,look_id',
 };
 const ORDER = { pieces: 'created_at', looks: 'created_at', wears: 'day', plans: 'day' };
+// img_rev é o hash da foto (db/2026-12-22-img-rev.sql): com ele, só baixa de novo a foto que mudou.
+// Se a coluna ainda não existe no banco, o app funciona sem ela e baixa as fotos a cada abertura.
+let hasRev = true;
+const cols = t => COLS[t] + (t === 'pieces' && hasRev ? ',img_rev' : '');
 const api = DEMO ? memApi() : {
-  async list(t) { const { data, error } = await client.from(t).select(COLS[t]).order(ORDER[t], { ascending: false }); if (error) throw error; return data },
-  async insert(t, row) { const { data, error } = await client.from(t).insert(row).select(COLS[t]).single(); if (error) throw error; return data },
-  async update(t, id, row) { const { data, error } = await client.from(t).update(row).eq('id', id).select(COLS[t]).single(); if (error) throw error; return data },
+  async list(t) {
+    const { data, error } = await client.from(t).select(cols(t)).order(ORDER[t], { ascending: false });
+    if (error?.code === '42703' && t === 'pieces' && hasRev) { hasRev = false; return api.list(t) }
+    if (error) throw error; return data;
+  },
+  async photos(ids) { const { data, error } = await client.from('pieces').select('id,img').in('id', ids); if (error) throw error; return data },
+  async wipe() { for (const t of ['plans', 'wears', 'looks', 'pieces', 'profiles']) { const { error } = await client.from(t).delete().eq('user_id', me.id); if (error) throw error } },
+  async insert(t, row) { const { data, error } = await client.from(t).insert(row).select(cols(t)).single(); if (error) throw error; return data },
+  async update(t, id, row) { const { data, error } = await client.from(t).update(row).eq('id', id).select(cols(t)).single(); if (error) throw error; return data },
   async remove(t, id) { const { error } = await client.from(t).delete().eq('id', id); if (error) throw error },
   async profile() { const { data, error } = await client.from('profiles').select('username,avatar').eq('user_id', me.id).maybeSingle(); if (error) throw error; return data },
   async saveProfile(row) { const { data, error } = await client.from('profiles').upsert({ user_id: me.id, ...row }, { onConflict: 'user_id' }).select('username,avatar').single(); if (error) throw error; return data },
 };
 function memApi() {
   const db = { pieces: [], looks: [], wears: [], plans: [] }, base = { favorite: false, occasions: [], category: '', color: null, pattern: 'Lisa', fate: null, clim: 'Qualquer', occasion: 'Casual', look_id: null };
+  const lite = ({ img, ...r }) => structuredClone(r); // como no banco: a foto não vem junto
   return {
-    async list(t) { return structuredClone(db[t]) },
-    async insert(t, row) { const r = { ...base, id: crypto.randomUUID(), created_at: new Date().toISOString(), ...row }; db[t].unshift(r); return structuredClone(r) },
-    async update(t, id, row) { const r = db[t].find(x => x.id === id); Object.assign(r, row); return structuredClone(r) },
+    async list(t) { return db[t].map(lite) },
+    async photos(ids) { return db.pieces.filter(p => ids.includes(p.id)).map(({ id, img }) => ({ id, img })) },
+    async wipe() { for (const t of Object.keys(db)) db[t] = []; delete db.profile },
+    async insert(t, row) { const r = { ...base, id: crypto.randomUUID(), created_at: new Date().toISOString(), ...row }; db[t].unshift(r); return lite(r) },
+    async update(t, id, row) { const r = db[t].find(x => x.id === id); Object.assign(r, row); return lite(r) },
     async remove(t, id) { db[t] = db[t].filter(x => x.id !== id) },
     async profile() { return db.profile ? { ...db.profile } : null },
     async saveProfile(row) { db.profile = { username: null, avatar: null, ...db.profile, ...row }; return { ...db.profile } },
@@ -85,7 +98,8 @@ const $ = i => document.getElementById(i), esc = s => String(s ?? '').replace(/[
 const HEX = /^#[0-9a-f]{6}$/, IMG = /^data:image\/(png|webp|jpeg);base64,[A-Za-z0-9+/=]+$/;
 // texto alternativo: nome + categoria e cor quando o nome não diz
 const altOf = p => { const n = p.name || '', extra = [catOf(p), colorName(p.color)].filter(x => x && !n.toLowerCase().includes(x.toLowerCase())); return [n, extra.join(', ').toLowerCase()].filter(Boolean).join(', ') };
-const pic = p => `<img src="${IMG.test(p.img) ? p.img : ''}" alt="${esc(altOf(p))}" loading="lazy" decoding="async" draggable="false">`;
+// foto que ainda não chegou: loadPhotos() preenche pelo data-ph
+const pic = p => `<img ${p.img === undefined ? `data-ph="${p.id}"` : `src="${IMG.test(p.img) ? p.img : ''}"`} alt="${esc(altOf(p))}" loading="lazy" decoding="async" draggable="false">`;
 const dot = h => HEX.test(h || '') ? `<i class="dot" style="background:${h}"></i>` : '';
 const ls = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d } catch { return d } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)) } catch { } } };
 const msg = e => e?.message || String(e || 'erro');
@@ -99,14 +113,14 @@ function ago(day) {
   const n = Math.round((dayOf(iso()) - dayOf(day)) / 864e5);
   return n <= 0 ? 'hoje' : n === 1 ? 'ontem' : n < 30 ? `há ${n} dias` : shortDate(day);
 }
-const hasPhoto = p => IMG.test(p?.img || '');
+const hasPhoto = p => !!p && (p.img === undefined || IMG.test(p.img));
 let tm; const toast = (t, ms = 3800) => {
   const el = $('toast'); el.textContent = t; el.classList.remove('out'); el.hidden = false; el.style.animation = 'none'; el.offsetWidth; el.style.animation = '';
   clearTimeout(tm); tm = setTimeout(() => { el.classList.add('out'); tm = setTimeout(() => el.hidden = true, 220) }, ms);
 };
 // animações: repete uma classe de animação num elemento
 const bump = (el, c = 'pop') => { if (!el) return; el.classList.remove(c); el.offsetWidth; el.classList.add(c); el.addEventListener('animationend', () => el.classList.remove(c), { once: true }) };
-const sure = (b, onEnd) => { if (b.dataset.ok) return true; b.dataset.ok = 1; const t = b.textContent; b.textContent = 'Apagar mesmo?'; setTimeout(() => { delete b.dataset.ok; b.textContent = t; onEnd?.() }, onEnd ? 8000 : 3000); return false };
+const sure = (b, onEnd) => { if (b.dataset.ok) return true; b.dataset.ok = 1; const t = b.textContent; b.textContent = 'Apagar mesmo?'; setTimeout(() => { delete b.dataset.ok; b.textContent = t; if (onEnd) onEnd() }, onEnd ? 8000 : 3000); return false };
 const opts = (list, sel) => list.map(v => `<option${v === sel ? ' selected' : ''}>${esc(v)}</option>`).join('');
 const mulberry = a => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 };
 const hash = s => [...s].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619), 2166136261);
@@ -369,6 +383,18 @@ function renderSemana() {
       `<button data-a="plancur" data-day="${day}">Usar look atual</button><button data-a="planpick" data-day="${day}"${D.looks.length ? '' : ' disabled'}>Escolher look salvo</button>` +
       (plan ? `<button class="solid" data-a="planwear" data-day="${day}">Vestir</button><button class="quiet" data-a="planclear" data-day="${day}">Limpar</button>` : '') + '</div></div>';
   }).join('');
+  renderHist();
+}
+// o que foi usado, de hoje para trás: dá para registrar um dia esquecido, trocar ou apagar
+let histDays = 7;
+function renderHist() {
+  const wd = new Intl.DateTimeFormat('pt-BR', { weekday: 'short' });
+  $('hist').innerHTML = !ready ? '' : Array.from({ length: histDays }, (_, i) => {
+    const d = addDays(-i), day = iso(d), w = wornOn(day), lk = w?.look_id && D.looks.find(l => l.id === w.look_id);
+    return `<div class="day${i ? '' : ' today'}"><h3>${i ? wd.format(d).replace('.', '') : 'Hoje'}<small>${shortDate(day)}</small></h3>${w ? miniOf(w.items) : '<div class="none">Nada registrado</div>'}${lk ? `<p class="mute small">${esc(lk.name)}</p>` : ''}` +
+      `<div class="acts"><button data-a="histcur" data-day="${day}">${w ? 'Trocar pelo look atual' : 'Usei o look atual'}</button><button data-a="histpick" data-day="${day}"${D.looks.length ? '' : ' disabled'}>Escolher look salvo</button>${w ? `<button class="quiet" data-a="unwear" data-day="${day}">Apagar registro</button>` : ''}</div></div>`;
+  }).join('');
+  $('histmore').hidden = !ready;
 }
 $('wfill').onclick = async () => {
   const sug = weekSuggestions(), days = Object.keys(sug); if (!days.length) return toast('A semana já está planejada. Limpe um dia para sortear de novo.');
@@ -384,7 +410,7 @@ $('wcity').onsubmit = e => { e.preventDefault(); const q = $('wcityq').value.tri
 function renderToday() {
   const el = $('today'); if (!ready || !active().length) { el.hidden = true; return }
   const w = todayWx(), wt = w ? `<span aria-hidden="true">${wx(w.code).icon}</span> ${Math.round(w.max)}° · ` : '', worn = wornOn(iso()), plan = D.plans.find(p => p.day === iso()), items = currentItems();
-  el.innerHTML = worn ? `<span>${wt}✓ Look de hoje registrado</span>` + (sameItems(worn.items, items) ? '' : '<span class="acts"><button data-a="wearnow">Trocar pelo look atual</button></span>')
+  el.innerHTML = worn ? `<span>${wt}✓ Look de hoje registrado</span><span class="acts">${sameItems(worn.items, items) ? '' : '<button data-a="wearnow">Trocar pelo look atual</button>'}<button class="quiet" data-a="unwear" data-day="${iso()}">Desfazer</button></span>`
     : plan && !sameItems(plan.items, items) ? `<span>${wt}Você planejou um look para hoje</span><span class="acts"><button class="solid" data-a="wearplan">Vestir e registrar</button><button data-a="wearnow">Usei o atual</button></span>`
     : `<span>${wt}O que você está vestindo hoje?</span><span class="acts"><button class="solid" data-a="wearnow">Usei este look hoje</button></span>`;
   el.classList.toggle('done', !!worn); el.hidden = false;
@@ -453,11 +479,13 @@ function renderStats() {
 
 // ---------- ações ----------
 // guarda a última cópia neste aparelho (para abrir sem internet), sem travar a tela
-let pt; const persist = () => { if (DEMO || offline || !me?.id) return; clearTimeout(pt); pt = setTimeout(() => snap.set(me.id, D), 800) };
+let pt; const persist = () => { if (DEMO || offline || !me?.id) return; clearTimeout(pt); pt = setTimeout(() => snap.set(me.id, { ...D, pieces: D.pieces.map(({ img, ...p }) => p) }), 800) };
 const offlineMsg = 'Sem internet: dá para ver tudo, mas mudanças só quando a conexão voltar.';
 async function save(t, row, id) {
   if (offline) { toast(offlineMsg); return null }
-  try { const r = id ? await api.update(t, id, row) : await api.insert(t, row); D[t] = [r, ...D[t].filter(x => x.id !== r.id)]; renderView(); persist(); return r }
+  try { const r = id ? await api.update(t, id, row) : await api.insert(t, row);
+    if (t === 'pieces') { r.img = row.img ?? find(id)?.img; if (row.img && !DEMO) snap.putPhotos([{ id: r.id, rev: r.img_rev, img: r.img }]) }
+    D[t] = [r, ...D[t].filter(x => x.id !== r.id)]; renderView(); persist(); return r }
   catch (e) { toast('Não foi possível salvar: ' + msg(e)); return null }
 }
 async function del(t, id) {
@@ -469,7 +497,7 @@ async function setPlan(day, items, look_id = null) {
   const p = D.plans.find(x => x.day === day);
   if (await save('plans', { day, items, look_id }, p?.id)) toast('Dia planejado');
 }
-let pickDay = null;
+let pickDay = null, pickWear = false; // pickWear: o look escolhido vai para o histórico, não para o plano
 const A = {
   retry() { enter() },
   step(b) { step(b.dataset.r, +b.dataset.d) },
@@ -492,12 +520,16 @@ const A = {
   sharelook(b) { const l = D.looks.find(x => x.id === b.dataset.id); shareImage(l.items, b, l) },
   async dellook(b) { if (sure(b)) await del('looks', b.dataset.id) },
   plancur(b) { setPlan(b.dataset.day, currentItems()) },
+  histcur(b) { registerWear(currentItems(), b.dataset.day) },
+  histpick(b) { A.planpick(b); pickWear = true },
+  histmore() { histDays += 14; renderHist() },
+  async unwear(b) { if (sure(b)) await unwear(b.dataset.day) },
   planpick(b) {
-    pickDay = b.dataset.day;
+    pickDay = b.dataset.day; pickWear = false;
     $('picklist').innerHTML = D.looks.map(l => `<button data-a="pickone" data-id="${l.id}">${miniOf(l.items)}<span>${esc(l.name)}</span></button>`).join('');
     $('pickd').showModal();
   },
-  async pickone(b) { const l = D.looks.find(x => x.id === b.dataset.id); $('pickd').close(); await setPlan(pickDay, l.items, l.id) },
+  async pickone(b) { const l = D.looks.find(x => x.id === b.dataset.id); $('pickd').close(); await (pickWear ? registerWear(l.items, pickDay, l.id) : setPlan(pickDay, l.items, l.id)) },
   planwear(b) { const p = D.plans.find(x => x.day === b.dataset.day); setCur(loadItems(p.items), { cima: 'in-r', baixo: 'in-r', pes: 'in-r' }); go('montar') },
   async plansug(b) { const r = weekSuggestions()[b.dataset.day]; if (r) await setPlan(b.dataset.day, itemsOf(r.o)) },
   plannext(b) { const d = b.dataset.day; salt[d] = (salt[d] || 0) + 1; renderSemana() },
@@ -548,11 +580,16 @@ $('sf').onsubmit = async e => {
 };
 // um registro por dia: tocar de novo troca o look registrado em vez de duplicar
 const wornOn = day => D.wears.find(w => w.day === day);
-async function registerWear(items, day = iso()) {
+const dayText = day => day === iso() ? 'hoje' : shortDate(day);
+async function registerWear(items, day = iso(), look_id) {
   const look = editing && sameItems(editing.items, items) ? editing : D.looks.find(l => sameItems(l.items, items)), prev = wornOn(day);
-  const r = await save('wears', { day, items, look_id: look?.id || null }, prev?.id);
-  if (r) { bump($('stage'), 'saved'); toast(prev ? 'Look de hoje atualizado' : 'Registrado: você usou esse look hoje') }
+  const r = await save('wears', { day, items, look_id: look_id || look?.id || null }, prev?.id);
+  if (r) { bump($('stage'), 'saved'); toast(`${prev ? 'Registro atualizado' : 'Look registrado'}: ${dayText(day)}`) }
   return r;
+}
+async function unwear(day) {
+  for (const w of D.wears.filter(w => w.day === day)) if (!await del('wears', w.id)) return;
+  toast(`Registro apagado: ${dayText(day)}`);
 }
 $('wore').onclick = () => registerWear(currentItems());
 // ---------- compartilhar: imagem para stories (1080×1920) com a marca ----------
@@ -617,6 +654,7 @@ let shared = null;
 async function shareImage(items, btn, look) {
   const label = btn.textContent; btn.disabled = true; btn.textContent = 'Gerando…';
   try {
+    await needPhotos(Object.values(items));
     const c = await storyCanvas(items, look), bl = await new Promise(r => c.toBlob(r, 'image/png'));
     const slug = (look?.name || 'look-do-dia').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'look';
     if (shared) URL.revokeObjectURL(shared.url);
@@ -726,6 +764,37 @@ $('pickclose').onclick = () => $('pickd').close();
 
 // ---------- carregar ----------
 let loadGen = 0;
+// ---------- fotos ----------
+// A lista de peças chega sem as fotos, para o app abrir logo. Depois elas vêm em lotes, começando pelo
+// look na tela, e ficam guardadas no aparelho.
+const PH_BATCH = 8;
+function attach(pieces, list) { const m = new Map(list.map(k => [k.id, k.img])); for (const p of pieces) if (p.img === undefined && m.has(p.id)) p.img = m.get(p.id) }
+async function fetchPhotos(ids) {
+  const got = await api.photos(ids), keep = [];
+  for (const { id, img } of got) {
+    const p = find(id); if (!p || p.img !== undefined) continue;
+    p.img = img || ''; keep.push({ id, rev: p.img_rev, img: p.img });
+    if (IMG.test(p.img)) document.querySelectorAll(`img[data-ph="${id}"]`).forEach(i => { i.src = p.img; i.removeAttribute('data-ph') });
+  }
+  if (!DEMO && keep.length) snap.putPhotos(keep);
+}
+const noPhotoYet = () => D.pieces.filter(p => p.img === undefined);
+async function loadPhotos(g) {
+  const first = new Set(Object.values(currentItems())); let tries = 0;
+  for (let todo; g === loadGen && (todo = noPhotoYet()).length;) {
+    const ids = todo.sort((a, b) => first.has(b.id) - first.has(a.id)).slice(0, PH_BATCH).map(p => p.id);
+    try { await fetchPhotos(ids); tries = 0; for (const id of ids) { const p = find(id); if (p && p.img === undefined) p.img = '' } }
+    catch { if (++tries > 2) { if (g === loadGen) toast('Algumas fotos não carregaram. Feche e abra o app para tentar de novo.', 6000); return } await new Promise(r => setTimeout(r, 2000 * tries)) }
+  }
+  if (g !== loadGen) return;
+  if (!DEMO) snap.prune(D.pieces.map(p => p.id));
+  if (view === 'roupas' && D.pieces.some(p => !hasPhoto(p))) renderRoupas(); // peças que não têm foto mesmo
+}
+// para compartilhar ou baixar os dados, espera as fotos que faltam
+async function needPhotos(ids) {
+  const miss = noPhotoYet().map(p => p.id).filter(id => ids.includes(id));
+  for (let i = 0; i < miss.length; i += PH_BATCH) await fetchPhotos(miss.slice(i, i + PH_BATCH));
+}
 const SLOW = 15000;
 const waiting = () => loadErr ? 'Guarda-roupa não carregado' : 'Carregando…';
 function setLoadErr(t) {
@@ -740,16 +809,18 @@ async function loadAll() {
   const slow = setTimeout(() => { if (g === loadGen) { setLoadErr('Seu guarda-roupa está demorando para abrir.'); renderView() } }, SLOW);
   try {
     const r = await Promise.all(['pieces', 'looks', 'wears', 'plans'].map(t => api.list(t)));
+    const kept = DEMO ? [] : await snap.photos();
     if (g !== loadGen) return;
+    if (hasRev) attach(r[0], kept.filter(k => k.rev && k.rev === r[0].find(p => p.id === k.id)?.img_rev));
     [D.pieces, D.looks, D.wears, D.plans] = r; ready = true; setLoadErr(''); setOffline(false); persist();
     const n = normItems(cur); for (const [s] of EXTRAS) if (slotOf(find(cur[s])) !== s) cur[s] = n[s] ?? null;
   } catch (e) {
     const s = !DEMO && me?.id ? await snap.get(me.id) : null;
     if (g !== loadGen) return;
-    if (s?.data) { Object.assign(D, s.data); ready = true; setLoadErr(''); setOffline(true, s.at) }
+    if (s?.data) { attach(s.data.pieces, await snap.photos()); for (const p of s.data.pieces) p.img ??= ''; Object.assign(D, s.data); ready = true; setLoadErr(''); setOffline(true, s.at) }
     else { console.error(e); setLoadErr(navigator.onLine ? 'Não consegui abrir seu guarda-roupa. Suas peças não foram apagadas.' : 'Sem internet, e este aparelho ainda não tem uma cópia do seu guarda-roupa.') }
   } finally { clearTimeout(slow) }
-  renderView(); if (ready && !offline) { fillColors(); loadWx() } scheduleReminder();
+  renderView(); if (ready && !offline) { loadPhotos(g).then(() => g === loadGen && fillColors()); loadWx() } scheduleReminder();
 }
 function setOffline(on, at) {
   offline = on; let b = $('offline');
@@ -800,6 +871,17 @@ $('af').onsubmit = async e => {
   }
   b.disabled = false;
 };
+// Google: sai do site e volta para cá com a sessão pronta (a abertura do app lê com getSession)
+$('agoogle').onclick = async () => {
+  const b = $('agoogle'), err = t => $('aerr').textContent = t; err('');
+  if (DEMO) return err('Indisponível na demonstração.');
+  b.disabled = true;
+  try {
+    const back = location.origin + '/', r = await client.auth.signIn.social({ provider: 'google', callbackURL: back, errorCallbackURL: back + '?login=google' });
+    if (r?.error) throw r.error;
+  } catch (x) { err('Não consegui abrir o login do Google: ' + msg(x)); b.disabled = false }
+};
+addEventListener('pageshow', () => $('agoogle').disabled = false);
 // ---------- recuperar senha ----------
 // 1) "Esqueci minha senha" manda um e-mail (Neon Auth) com um link de volta para este site.
 // 2) O link abre o app com ?token=…; o formulário #rf grava a senha nova.
@@ -820,6 +902,10 @@ const resetQ = new URLSearchParams(location.search), resetToken = resetQ.get('to
 const showReset = on => { $('rf').hidden = !on; $('af').hidden = on; if (on) $('rpass').focus() };
 const clearQuery = () => history.replaceState(null, '', location.pathname + location.hash);
 if (resetQ.get('error') === 'INVALID_TOKEN') { clearQuery(); setTimeout(() => { $('aerr').textContent = 'Esse link de nova senha expirou ou já foi usado. Peça outro em “Esqueci minha senha”.' }) }
+if (resetQ.get('login') === 'google') {
+  const c = resetQ.get('error') || ''; clearQuery();
+  setTimeout(() => { $('aerr').textContent = /not_linked/i.test(c) ? 'Já existe uma conta com esse e-mail. Entre com e-mail e senha.' : /denied|cancel/i.test(c) ? 'O login com Google foi cancelado.' : 'O login com Google não deu certo. Tente de novo.' });
+}
 if (resetToken) showReset(true);
 $('rback').onclick = () => { clearQuery(); showReset(false); $('aemail').focus() };
 $('rf').onsubmit = async e => {
@@ -913,6 +999,62 @@ $('uf').onsubmit = async e => {
   try { useProfile(await api.saveProfile({ username })); $('ud').close(); toast('Nome de usuário salvo: @' + username) }
   catch (x) { err(isTaken(x) ? USER_TAKEN : 'Não deu certo: ' + msg(x)) }
   b.disabled = false;
+};
+
+// ---------- conta: trocar senha, baixar dados, excluir ----------
+const wrongPass = e => /invalid.?(credentials|password)|invalid email or password/i.test((e?.code || '') + ' ' + msg(e));
+$('cpass').onclick = () => { $('cpf').reset(); $('cperr').textContent = ''; $('cpd').showModal() };
+$('cpcancel').onclick = () => $('cpd').close();
+$('cpf').onsubmit = async e => {
+  e.preventDefault(); const cur = $('cpold').value, p1 = $('cpnew').value, b = $('cpsave'), err = t => $('cperr').textContent = t;
+  if (DEMO) return err('Indisponível na demonstração.');
+  if (offline) return err(offlineMsg);
+  if (!cur) return err('Digite sua senha atual.');
+  if (p1.length < 8) return err('A senha nova precisa ter pelo menos 8 caracteres.');
+  if (p1 !== $('cpnew2').value) return err('As senhas novas não são iguais.');
+  b.disabled = true; err('');
+  try {
+    const r = await client.auth.changePassword({ currentPassword: cur, newPassword: p1, revokeOtherSessions: true }); if (r?.error) throw r.error;
+    $('cpf').reset(); $('cpd').close(); toast('Senha trocada. Os outros aparelhos saíram da conta.');
+  } catch (x) {
+    const c = (x?.code || '') + msg(x);
+    err(/credential.account|identity_not_found/i.test(c) ? 'Esta conta entra com o Google e não tem senha. Para criar uma, saia e use “Esqueci minha senha”.' : wrongPass(x) ? 'A senha atual está errada.' : 'Não deu certo: ' + msg(x));
+  }
+  b.disabled = false;
+};
+$('cdata').onclick = async () => {
+  if (!ready) return toast(waiting());
+  const b = $('cdata'); b.disabled = true; b.textContent = 'Preparando…';
+  try {
+    if (!offline) await needPhotos(D.pieces.map(p => p.id));
+    const data = { exportado_em: new Date().toISOString(), conta: { nome: me?.name, email: me?.email, usuario: profile.username || null, foto: ls.get(avKey(), null) }, pecas: D.pieces.map(({ img_rev, ...p }) => p), looks: D.looks, usados: D.wears, planejados: D.plans };
+    const a = document.createElement('a'), u = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+    a.href = u; a.download = `outfit-dados-${iso()}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(u), 10000); toast('Dados baixados');
+  } catch (x) { toast('Não consegui baixar os dados: ' + msg(x)) }
+  b.disabled = false; b.textContent = 'Baixar meus dados';
+};
+let needPass = true; // conta só do Google não tem senha para confirmar
+$('cdel').onclick = async () => {
+  $('delf').reset(); $('delerr').textContent = ''; needPass = !DEMO; $('deld').showModal();
+  if (!DEMO) try { const { data } = await client.auth.listAccounts(); if (data?.length && !data.some(a => (a.providerId || a.provider) === 'credential')) needPass = false } catch { }
+  $('delpassl').hidden = !needPass;
+};
+$('delcancel').onclick = () => $('deld').close();
+$('delf').onsubmit = async e => {
+  e.preventDefault(); const b = $('delgo'), password = $('delpass').value, err = t => $('delerr').textContent = t;
+  if (offline) return err(offlineMsg);
+  if ($('delword').value.trim().toUpperCase() !== 'EXCLUIR') return err('Digite EXCLUIR para confirmar.');
+  if (needPass && !password) return err('Digite sua senha.');
+  b.disabled = true; b.textContent = 'Excluindo…'; err('');
+  try {
+    if (needPass) try { const r = await client.auth.signIn.email({ email: me.email, password }); if (r?.error) throw r.error } catch (x) { throw wrongPass(x) ? Error('senha errada. Nada foi apagado.') : x }
+    loadGen++; await api.wipe();
+    // os dados já saíram; se o servidor recusar excluir o login, avisa em vez de dizer que deu tudo certo
+    let left = '';
+    if (!DEMO) try { const r = await client.auth.deleteUser(needPass ? { password } : {}); if (r?.error) throw r.error; if (r?.data?.success === false) throw Error('recusado') } catch (x) { console.error(x); left = 'Seus dados foram apagados, mas o servidor não excluiu o seu login (nome e e-mail).' }
+    profile.synced = true; $('deld').close(); await logout(); $('aok').textContent = left || 'Conta excluída. Seus dados foram apagados.';
+  } catch (x) { err('Não deu certo: ' + msg(x)) }
+  b.disabled = false; b.textContent = 'Excluir para sempre';
 };
 
 // ---------- abertura ----------
