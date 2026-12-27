@@ -89,6 +89,7 @@
   <button id="fnever" aria-pressed="false">Nunca usadas</button>
   <button id="fnophoto" aria-pressed="false">Sem foto</button>
   <button id="addmany" class="quiet">+ Várias fotos de uma vez</button>
+  <button id="addcol" class="quiet">+ Separar uma colagem</button>
  </div>
  <div id="rgrid"></div>
 </section>
@@ -145,6 +146,14 @@
 <fieldset><legend>Ocasiões</legend><div class="chips" id="pocc"></div></fieldset>
 <p id="pnote" role="alert" hidden></p>
 <div class="acts"><button class="solid" id="psave">Salvar</button><button type="button" id="pcancel">Cancelar</button><button type="button" id="pdel" class="danger">Apagar peça</button></div></form></dialog>
+
+<dialog id="cold" aria-labelledby="colt"><form id="colf"><h2 id="colt">Separar uma colagem</h2>
+<p class="mute" id="colhelp">Escolha uma imagem com várias roupas, como uma colagem do Pinterest. Cada peça é recortada e vira um item do guarda-roupa.</p>
+<label class="filebtn" id="colpick"><span>Escolher imagens</span><input id="colfile" type="file" accept="image/*" multiple></label>
+<p id="colbusy" class="colbusy" role="status" hidden></p>
+<div id="collist" class="collist"></div>
+<p id="colnote" role="alert" hidden></p>
+<div class="acts"><button class="solid" id="colsave" hidden>Salvar</button><button type="button" id="colone" class="quiet" hidden>É uma peça só</button><button type="button" id="colcancel">Cancelar</button></div></form></dialog>
 
 <dialog id="sd" aria-labelledby="st2"><form id="sf"><h2 id="st2">Salvar Conjunto</h2>
 <label>Nome do look<input id="lookname" maxlength="60" placeholder="Ex.: Preto total"></label>

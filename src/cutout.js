@@ -1,44 +1,54 @@
 // Recorte com IA executado localmente no navegador; as imagens não são enviadas a uma API de terceiros.
 
+// desenha a foto num canvas com no máximo max px no lado maior
+export function draw(b, max) {
+  const s = Math.min(1, max / Math.max(b.width, b.height)), c = document.createElement('canvas');
+  c.width = Math.max(1, b.width * s | 0); c.height = Math.max(1, b.height * s | 0);
+  c.getContext('2d', { willReadFrequently: true }).drawImage(b, 0, 0, c.width, c.height);
+  return c;
+}
+
+// tira o fundo com a IA e deixa o resultado no próprio canvas
+export async function removeBg(c, onStatus) {
+  onStatus?.('Carregando o modelo de IA no navegador… (primeiro uso pode demorar)');
+  const input = await new Promise((resolve, reject) => c.toBlob(v => v ? resolve(v) : reject(Error('não consegui preparar a imagem')), 'image/png'));
+  let removeBackground;
+  try {
+    ({ removeBackground } = await import('@imgly/background-removal'));
+  } catch {
+    throw Error('Não consegui carregar o módulo de recorte. Confira a instalação das dependências e tente novamente.');
+  }
+
+  const config = {
+    model: 'isnet_fp16',
+    device: globalThis.navigator?.gpu ? 'gpu' : 'cpu',
+    output: { format: 'image/png', type: 'foreground' },
+    progress: (key, current, total) => {
+      if (total > 0) onStatus?.(`Preparando IA: ${Math.round(current / total * 100)}%`);
+    }
+  };
+  let result;
+  try {
+    onStatus?.('A IA está identificando a peça…');
+    result = await removeBackground(input, config);
+  } catch (gpuError) {
+    if (config.device !== 'gpu') throw gpuError;
+    onStatus?.('Acelerador indisponível; tentando processamento compatível…');
+    result = await removeBackground(input, { ...config, device: 'cpu' });
+  }
+  onStatus?.('Refinando as bordas…');
+  const transparent = await createImageBitmap(result);
+  c.width = transparent.width; c.height = transparent.height;
+  c.getContext('2d', { willReadFrequently: true }).drawImage(transparent, 0, 0);
+}
+
 // b: ImageBitmap. edge: 0..100 (borda mais justa ↔ mais solta)
 export async function cut(b, mode, edge, onStatus) {
-  const s = Math.min(1, 1400 / Math.max(b.width, b.height));
-  const w = Math.max(1, b.width * s | 0), h = Math.max(1, b.height * s | 0);
-  const c = document.createElement('canvas'); c.width = w; c.height = h;
-  const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(b, 0, 0, w, h);
+  const c = draw(b, 1400), w = c.width, h = c.height, x = c.getContext('2d', { willReadFrequently: true });
   let d = x.getImageData(0, 0, w, h), a = d.data;
 
   if (mode === 'ia') {
-    onStatus?.('Carregando o modelo de IA no navegador… (primeiro uso pode demorar)');
-    const input = await new Promise((resolve, reject) => c.toBlob(v => v ? resolve(v) : reject(Error('não consegui preparar a imagem')), 'image/png'));
-    let removeBackground;
-    try {
-      ({ removeBackground } = await import('@imgly/background-removal'));
-    } catch {
-      throw Error('Não consegui carregar o módulo de recorte. Confira a instalação das dependências e tente novamente.');
-    }
-
-    const config = {
-      model: 'isnet_fp16',
-      device: globalThis.navigator?.gpu ? 'gpu' : 'cpu',
-      output: { format: 'image/png', type: 'foreground' },
-      progress: (key, current, total) => {
-        if (total > 0) onStatus?.(`Preparando IA: ${Math.round(current / total * 100)}%`);
-      }
-    };
-    let result;
-    try {
-      onStatus?.('A IA está identificando a peça…');
-      result = await removeBackground(input, config);
-    } catch (gpuError) {
-      if (config.device !== 'gpu') throw gpuError;
-      onStatus?.('Acelerador indisponível; tentando processamento compatível…');
-      result = await removeBackground(input, { ...config, device: 'cpu' });
-    }
-    onStatus?.('Refinando as bordas…');
-    const transparent = await createImageBitmap(result);
-    c.width = transparent.width; c.height = transparent.height;
-    x.drawImage(transparent, 0, 0);
+    await removeBg(c, onStatus);
     d = x.getImageData(0, 0, c.width, c.height); a = d.data;
   } else if (mode === 'liso') {
     const tol = 10 + edge * 0.6;
@@ -54,7 +64,11 @@ export async function cut(b, mode, edge, onStatus) {
     x.putImageData(d, 0, 0);
   }
 
-  // corta rente à peça e limita o tamanho salvo
+  return trim(c, a);
+}
+
+// corta rente à peça e limita o tamanho salvo. a: pixels RGBA do canvas
+export function trim(c, a) {
   const outW = c.width, outH = c.height;
   let x0 = outW, y0 = outH, x1 = -1, y1 = -1;
   for (let j = 0; j < outH; j++) for (let i = 0; i < outW; i++) if (a[(j * outW + i) * 4 + 3] > 12) { if (i < x0) x0 = i; if (i > x1) x1 = i; if (j < y0) y0 = j; if (j > y1) y1 = j }

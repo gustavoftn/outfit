@@ -1,5 +1,6 @@
 import { createClient } from '@neon/neon-js';
 import { cut } from './cutout.js';
+import { findPieces, joinPieces, breakPiece, countFlat } from './collage.js';
 import { COLORS, PATTERNS, colorName, colorHex, dominant, rate } from './color.js';
 import { getLoc, setLoc, locate, findCity, forecast, climOf, wx } from './weather.js';
 import { snap } from './offline.js';
@@ -670,7 +671,7 @@ $('shdl').onclick = () => { const a = document.createElement('a'); a.href = shar
 $('shclose').onclick = () => $('shd').close();
 
 // ---------- cadastro de peças com recorte e cor ----------
-let thumbs = [], ed = null, files = [], bmp = null, blob = null, url = '', mode = 'ia', busy = '', gen = 0, detected = null, numFrom = 0; // numFrom: fotos do lote já numeradas
+let thumbs = [], ed = null, files = [], bmp = null, blob = null, url = '', mode = 'ia', busy = '', gen = 0, detected = null, numFrom = 0, whole = false; // numFrom: fotos do lote já numeradas; whole: a pessoa disse que a imagem é uma peça só
 // aviso dentro do diálogo (o toast fica atrás dele)
 const note = t => { $('pnote').textContent = t || ''; $('pnote').hidden = !t };
 $('pcat').innerHTML = Object.keys(CATS).map(k => `<optgroup label="${GROUP[k]}">${opts(CATS[k])}</optgroup>`).join('');
@@ -694,7 +695,7 @@ function openP(p, r) {
   ed = p || null; files = []; thumbs.forEach(u => URL.revokeObjectURL(u)); thumbs = []; bmp = blob = null; detected = null; $('photo').value = $('cam').value = ''; $('dt').textContent = p ? 'Editar peça' : 'Nova peça';
   $('pname').value = p?.name || ''; $('pcat').value = p ? catOf(p) : (CATS[r] || CATS.cima)[0]; $('ppat').value = p?.pattern || 'Lisa'; $('pclim').value = p?.clim || 'Qualquer'; $('pfav').checked = !!p?.favorite;
   $('pcol').value = ''; document.querySelectorAll('#pocc [data-o]').forEach(b => b.setAttribute('aria-pressed', !!p?.occasions?.includes(b.dataset.o)));
-  $('pdel').hidden = !p; delete $('pdel').dataset.ok; $('pdel').textContent = 'Apagar peça'; note(''); numFrom = 0; busy = ''; preview(); swatch();
+  $('pdel').hidden = !p; delete $('pdel').dataset.ok; $('pdel').textContent = 'Apagar peça'; note(''); numFrom = 0; whole = false; busy = ''; preview(); swatch();
   if (!$('dlg').open) $('dlg').showModal();
 }
 $('add').onclick = () => openP(); $('pcancel').onclick = () => $('dlg').close();
@@ -707,7 +708,12 @@ async function refresh() {
 async function useFiles(list, input) {
   files = [...list].filter(f => /^image\//.test(f.type)); if (!files.length) return;
   thumbs.forEach(u => URL.revokeObjectURL(u)); thumbs = files.length > 1 ? files.slice(0, 12).map(f => URL.createObjectURL(f)) : [];
-  try { bmp = await createImageBitmap(files[0]); await refresh() }
+  try {
+    bmp = await createImageBitmap(files[0]);
+    // uma colagem escolhida em "Nova peça" vai direto para a separação
+    if (!ed && files.length === 1 && !whole && countFlat(bmp) > 1) { const f = files; $('dlg').close(); openCollage(f); return }
+    await refresh();
+  }
   catch { files = []; bmp = null; if (input) input.value = ''; toast('Não consegui abrir essa imagem. Tente JPG, PNG ou WEBP.') }
 }
 const pick = e => useFiles(e.target.files, e.target);
@@ -760,6 +766,91 @@ $('pdel').onclick = async e => {
   note(''); 
   if (await del('pieces', ed.id)) $('dlg').close();
 };
+// ---------- separar uma colagem ----------
+let col = [], colFiles = [], colGen = 0, joinFrom = null, colSaving = false;
+const FEM = new Set(['Camiseta', 'Camisa', 'Regata', 'Polo', 'Jaqueta', 'Calça', 'Bermuda', 'Saia', 'Bota', 'Sandália', 'Pulseira', 'Bolsa', 'Mochila']);
+const FEMCOL = { Preto: 'preta', Branco: 'branca', Vermelho: 'vermelha', Amarelo: 'amarela', Roxo: 'roxa' };
+const autoName = p => { const c = colorName(p.color); return [p.category, (FEM.has(p.category) && FEMCOL[c]) || c.toLowerCase()].filter(Boolean).join(' ') };
+const colNote = t => { $('colnote').textContent = t || ''; $('colnote').hidden = !t };
+const colStatus = t => { $('colbusy').hidden = !t; $('colbusy').innerHTML = t ? `<span class="spin">${hanger}</span><span>${esc(t)}</span>` : ''; $('colsave').disabled = !!t };
+const freeCol = ps => ps.forEach(p => URL.revokeObjectURL(p.url));
+function renderCol() {
+  const n = col.filter(p => p.on).length;
+  $('collist').classList.toggle('joining', !!joinFrom);
+  $('collist').innerHTML = col.map((p, i) => { const name = esc(p.name ?? autoName(p)), mates = col.some(q => q !== p && q.s === p.s);
+    return `<div class="colit${p.on ? '' : ' off'}${p === joinFrom ? ' from' : ''}" data-i="${i}"><button type="button" class="cth" data-c="pic" aria-label="${joinFrom && p !== joinFrom ? 'Juntar com' : p.on ? 'Não salvar' : 'Salvar'} ${name}"><img src="${p.url}" alt=""></button>` +
+      `<div class="cin"><input data-c="name" maxlength="60" value="${name}" aria-label="Nome da peça ${i + 1}"><select data-c="cat" aria-label="Categoria da peça ${i + 1}">${Object.keys(CATS).map(k => `<optgroup label="${GROUP[k]}">${opts(CATS[k], p.category)}</optgroup>`).join('')}</select>` +
+      `<div class="cfoot"><label class="ck"><input type="checkbox" data-c="on"${p.on ? ' checked' : ''}>Salvar</label><span class="ccol">${dot(p.color)}${esc(colorName(p.color))}</span>` +
+      (p === joinFrom ? '<button type="button" class="link" data-c="nojoin">Cancelar</button>' : (p.parts.length > 1 ? '<button type="button" class="link" data-c="break">Separar</button>' : '') + (mates && !joinFrom ? '<button type="button" class="link" data-c="join">Juntar com outra</button>' : '')) + '</div></div></div>' }).join('');
+  $('colsave').hidden = !col.length; $('colsave').textContent = n === 1 ? 'Salvar 1 peça' : `Salvar ${n} peças`; $('colsave').disabled = !n;
+  $('colone').hidden = colFiles.length !== 1 || !col.length;
+}
+function openCollage(list) {
+  colGen++; freeCol(col); col = []; colFiles = []; joinFrom = null; $('colfile').value = ''; colNote(''); colStatus(''); renderCol();
+  if (!$('cold').open) $('cold').showModal();
+  if (list) readCollage(list);
+}
+async function readCollage(list) {
+  const fs = [...list].filter(f => /^image\//.test(f.type)); if (!fs.length) return;
+  const g = ++colGen, bad = [], none = []; freeCol(col); col = []; colFiles = fs; joinFrom = null; colNote(''); renderCol();
+  for (const [i, f] of fs.entries()) {
+    const at = fs.length > 1 ? `Imagem ${i + 1} de ${fs.length}: ` : ''; let b, ps;
+    colStatus(at + 'abrindo…');
+    try { b = await createImageBitmap(f) } catch { bad.push(i + 1); continue }
+    try { ps = await findPieces(b, t => g === colGen && colStatus(at + t)) } catch (e) { console.error(e); ps = [] }
+    if (g !== colGen) return freeCol(ps);
+    if (!ps.length) none.push(i + 1);
+    col.push(...ps); renderCol();
+  }
+  colStatus(''); renderCol();
+  const which = l => fs.length === 1 ? 'nesta imagem' : (l.length === 1 ? 'na imagem ' : 'nas imagens ') + l.join(', ');
+  colNote([bad.length && `Não consegui abrir ${fs.length === 1 ? 'essa imagem' : (bad.length === 1 ? 'a imagem ' : 'as imagens ') + bad.join(', ')}. Use JPG, PNG ou WEBP.`, none.length && `Não achei peças ${which(none)}.`].filter(Boolean).join(' '));
+}
+$('addcol').onclick = () => openCollage(); $('colcancel').onclick = () => $('cold').close();
+$('cold').addEventListener('close', () => { colGen++; freeCol(col); col = []; joinFrom = null });
+$('colfile').onchange = e => readCollage(e.target.files);
+$('cold').addEventListener('dragover', e => { if (e.dataTransfer?.types?.includes('Files')) e.preventDefault() });
+$('cold').addEventListener('drop', e => { e.preventDefault(); if (!colSaving) readCollage(e.dataTransfer.files) });
+$('colone').onclick = () => { const f = colFiles; $('cold').close(); openP(); whole = true; useFiles(f) };
+$('collist').addEventListener('input', e => { const p = col[e.target.closest('.colit')?.dataset.i]; if (p && e.target.dataset.c === 'name') p.name = e.target.value });
+$('collist').addEventListener('change', e => {
+  const p = col[e.target.closest('.colit')?.dataset.i], c = e.target.dataset.c; if (!p) return;
+  if (c === 'cat') { p.category = e.target.value; renderCol() } else if (c === 'on') { p.on = e.target.checked; renderCol() }
+});
+$('collist').addEventListener('click', async e => {
+  const b = e.target.closest('button[data-c]'), p = b && col[b.closest('.colit').dataset.i]; if (!p || colSaving || !$('colbusy').hidden) return;
+  const c = b.dataset.c, swap = async (old, make) => {
+    const g = colGen; colStatus('Refazendo o recorte…'); let neu = [];
+    try { neu = [].concat(await make()) } catch (x) { colNote('Não deu certo: ' + msg(x)) }
+    if (g !== colGen) return freeCol(neu);
+    if (neu.length) { const i = col.indexOf(old[0]); col.splice(i, 0, ...neu); col = col.filter(q => !old.includes(q)); freeCol(old) }
+    colStatus(''); renderCol();
+  };
+  if (c === 'join') { joinFrom = p; renderCol(); colNote('Toque na foto da peça que faz parte desta.') }
+  else if (c === 'nojoin') { joinFrom = null; colNote(''); renderCol() }
+  else if (c === 'break') swap([p], () => breakPiece(p));
+  else if (joinFrom) { if (p === joinFrom) return; if (p.s !== joinFrom.s) return colNote('Só dá para juntar peças da mesma imagem.'); const from = joinFrom; joinFrom = null; colNote(''); swap([from, p], () => joinPieces([from, p])) }
+  else { p.on = !p.on; renderCol() }
+});
+$('colf').onsubmit = async e => {
+  e.preventDefault(); if (colSaving || !$('colbusy').hidden) return;
+  if (offline) return colNote(offlineMsg);
+  const all = col.filter(p => p.on), saved = []; if (!all.length) return;
+  colSaving = true; colNote(''); joinFrom = null; $('colcancel').disabled = true;
+  try {
+    for (const p of all) {
+      colStatus(`Salvando ${saved.length + 1} de ${all.length}…`);
+      const r = await save('pieces', { name: (p.name ?? '').trim() || autoName(p), category: p.category, kind: dbKind(p.category), pattern: 'Lisa', clim: 'Qualquer', favorite: false, occasions: [], color: p.color, img: await dataUrl(p.blob) });
+      if (!r) break;
+      saved.push(r); col = col.filter(q => q !== p); freeCol([p]);
+    }
+  } catch (x) { console.error(x) }
+  colSaving = false; $('colcancel').disabled = false; colStatus('');
+  if (saved.length) setCur({ ...cur, ...Object.fromEntries(saved.map(r => [slotOf(r), r.id])) });
+  if (saved.length === all.length) { $('cold').close(); toast(saved.length === 1 ? 'Peça salva: ' + saved[0].name : `${saved.length} peças adicionadas ao guarda-roupa`) }
+  else { renderCol(); colNote(`${saved.length} de ${all.length} salvas. As que faltam continuam aqui: toque em Salvar para tentar de novo.`) }
+};
+$('cold').addEventListener('cancel', e => { if (colSaving) e.preventDefault() });
 $('pickclose').onclick = () => $('pickd').close();
 
 // ---------- carregar ----------

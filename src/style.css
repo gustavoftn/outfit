@@ -231,7 +231,7 @@ input[type=range]{padding:0;border:0;accent-color:#fff}
 .gtip{font-size:12px}
 .banner.guide-m{border-color:#4a4843;color:var(--ink)}
 .bar button small{color:inherit;opacity:.65;margin-left:4px;font-size:12px}
-#addmany{text-decoration:underline;text-underline-offset:3px}
+#addmany,#addcol{text-decoration:underline;text-underline-offset:3px}
 
 /* guarda-roupa: peça sem foto */
 .card .th.nophoto{display:grid;place-items:center;color:var(--mute);font-size:13px;line-height:1.6;text-align:center;background:repeating-linear-gradient(135deg,#141413 0 10px,#111110 10px 20px)}
@@ -240,7 +240,7 @@ input[type=range]{padding:0;border:0;accent-color:#fff}
 /* looks: datas */
 .lk .info p.used-when{display:block;color:var(--ink);font-size:12px}
 .lk .info p.used-when.never{color:var(--mute)}
-.lk .info p.gap,#pnote{display:block;color:var(--gold)}.lk .info p.gap{font-size:12px}#pnote{font-size:14px}
+.lk .info p.gap,#pnote,#colnote{display:block;color:var(--gold)}.lk .info p.gap{font-size:12px}#pnote,#colnote{font-size:14px}
 
 /* várias fotos */
 #many{display:grid;gap:8px;font-size:13px}
@@ -249,6 +249,18 @@ input[type=range]{padding:0;border:0;accent-color:#fff}
 #prev.drop{outline:2px dashed var(--gold);outline-offset:-6px}
 #prev small{display:block;margin-top:6px;font-size:12px}
 @media(hover:none){#prev small{display:none}}
+
+/* separar uma colagem */
+.colbusy{display:flex;align-items:center;gap:12px;font-size:14px}.colbusy .spin{margin:0;flex:none}
+.collist{display:grid;gap:10px}.collist:empty{display:none}
+.colit{display:grid;grid-template-columns:112px minmax(0,1fr);gap:12px;padding:10px;border:1px solid var(--line);border-radius:16px;background:var(--card)}
+.colit .cth{height:auto;min-height:128px;padding:8px;border:0;border-radius:12px;background:#1f1e1d;display:grid;place-items:center;position:relative}
+.colit .cth img{position:absolute;inset:8px;width:calc(100% - 16px);height:calc(100% - 16px);object-fit:contain}
+.colit .cin{display:grid;gap:8px;align-content:center}
+.colit .cfoot{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;font-size:13px;color:var(--mute)}.colit .cfoot .ck{min-height:36px;font-size:13px}
+.colit .cfoot .link{min-height:36px;font-size:13px}.colit .ccol{display:flex;align-items:center;gap:6px}
+.colit.off .cth img,.colit.off input:not([type=checkbox]),.colit.off select{opacity:.4}
+.colit.from{border-color:var(--gold)}.joining .colit:not(.from) .cth{outline:2px dashed var(--gold);outline-offset:-3px}
 
 /* compartilhar */
 dialog.share{width:min(440px,94vw)}
