@@ -8,8 +8,9 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@neon/neon-js": "0.10.3",
     "@imgly/background-removal": "1.7.0",
+    "@mediapipe/tasks-vision": "1.5.0",
+    "@neon/neon-js": "0.10.3",
     "onnxruntime-web": "1.21.0"
   },
   "devDependencies": {
