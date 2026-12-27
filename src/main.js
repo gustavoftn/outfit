@@ -253,7 +253,7 @@ function renderMontar() {
   // as linhas dividem a altura disponível: com mais peças, cada uma encolhe em vez de vazar da tela
   st.style.gridTemplateRows = ROWS.filter(([r]) => !(r === 'baixo' && dress)).map(([r]) => `minmax(0,${(WEIGHT[r] || 24) + (r === 'cima' && dress ? WEIGHT.baixo : 0)}fr)`).join(' ');
   fitStage();
-  dir = {}; ls.set('of-sel', cur); renderToday();
+  dir = {}; ls.set('of-sel', cur); renderToday(); renderRack(o); renderMLooks();
   const any = D.pieces.length;
   for (const id of ['shuffle', 'daily', 'savebtn', 'wore', 'share']) $(id).disabled = !any;
   $('undo').disabled = !hist.length; $('redo').disabled = !fut.length; $('add').disabled = !ready;
@@ -262,6 +262,29 @@ function renderMontar() {
   $('editing').hidden = !editing;
   if (editing) $('editing').innerHTML = `<span>Editando “${esc(editing.name)}”</span><span class="acts"><button class="solid" data-a="updlook">Atualizar look</button><button data-a="endedit">Sair da edição</button></span>`;
 }
+// ---------- montador no computador: arara com as peças à esquerda e looks salvos à direita ----------
+const WIDE = matchMedia('(min-width:1100px)');
+WIDE.addEventListener('change', () => { renderMontar(); movePill() });
+let racked = null; // peças que já estão na arara: só redesenha quando elas mudam, para as fotos não piscarem
+function renderRack(o) {
+  const el = $('rack');
+  if (!WIDE.matches || !ready) { el.innerHTML = ''; racked = null; return }
+  const groups = [...ROWS, ...EXTRAS].map(([s, label]) => [s, label, rowList(s)]).filter(([s, , l]) => l.length || ROWS.some(r => r[0] === s));
+  const flat = groups.flatMap(g => [g[0], ...g[2]]);
+  if (!racked || racked.length !== flat.length || flat.some((x, i) => x !== racked[i])) {
+    racked = flat;
+    el.innerHTML = groups.map(([s, label, l]) => `<h3>${label}<small>${l.length || ''}</small></h3>` + (l.length ? `<div class="rk">${l.map(p => `<button data-a="pick" data-id="${p.id}" title="${esc(p.name)}">${hasPhoto(p) ? pic(p) : `<span>${esc(p.name)}</span>`}</button>`).join('')}</div>`
+      : list(s).length ? '<p class="mute small">Nenhuma peça para esse filtro.</p>' : `<button class="rkadd" data-a="addp" data-r="${s}">+ Adicionar ${label.toLowerCase()}</button>`)).join('');
+  }
+  const on = new Set(Object.values(o).filter(Boolean).map(p => p.id));
+  el.querySelectorAll('[data-a=pick]').forEach(b => b.setAttribute('aria-pressed', on.has(b.dataset.id)));
+}
+function renderMLooks() {
+  const el = $('mlooks'), l = WIDE.matches ? [...D.looks].sort((a, b) => b.favorite - a.favorite).slice(0, 3) : [];
+  el.hidden = !l.length;
+  el.innerHTML = l.length ? `<div class="mlh"><h3>Looks salvos</h3><a href="#looks">Ver todos</a></div><div class="mlg">${l.map(x => `<button data-a="load" data-id="${x.id}">${miniOf(x.items)}<span>${esc(x.name)}</span></button>`).join('')}</div>` : '';
+}
+function wearPiece(p) { const s = slotOf(p), n = { ...cur, [s]: p.id }; if (s === 'baixo' && isDress(now().cima)) n.cima = null; setCur(n, { [s]: 'in-r' }) }
 function step(r, d) {
   const l = rowList(r), i = l.indexOf(now()[r]); if (!l.length || (i >= 0 && l.length < 2)) return;
   const n = i < 0 ? l[0] : l[(i + d + l.length) % l.length];
@@ -270,6 +293,7 @@ function step(r, d) {
 // o palco ocupa a altura que sobra entre o topo e os botões, para o look inteiro caber na tela sem rolar
 function fitStage() {
   const st = $('stage'), dock = document.querySelector('#v-montar .dock'); if (view !== 'montar' || !st.offsetParent) return;
+  if (WIDE.matches) { st.style.height = Math.round(Math.max(460, Math.min(1000, innerHeight - (st.getBoundingClientRect().top + scrollY) - 28))) + 'px'; return }
   const m = getComputedStyle(dock), hint = document.querySelector('#v-montar .hint'), nav = parseFloat(getComputedStyle(document.querySelector('.app')).paddingBottom) || 0;
   const below = dock.offsetHeight + parseFloat(m.marginTop) + parseFloat(m.marginBottom) + (hint.offsetParent ? hint.offsetHeight + 10 : 0) + nav + 28;
   st.style.height = Math.round(Math.max(260, Math.min(820, innerHeight - (st.getBoundingClientRect().top + scrollY) - below))) + 'px';
@@ -316,7 +340,7 @@ function renderRoupas() {
     `<div class="row2"><button data-a="match" data-id="${p.id}">Combinar</button><button data-a="edit" data-id="${p.id}">Editar</button></div></div>` };
   $('rgrid').innerHTML = !ready ? `<p class="empty">${waiting()}</p>` : !D.pieces.length ? '<p class="empty">Nenhuma peça ainda. Toque em “+ Peça” e fotografe suas roupas em qualquer lugar: a IA recorta o fundo.</p>' :
     !ps.length ? `<p class="empty">${RF.never && !never ? 'Todas as peças já foram usadas.' : RF.nophoto && !nophoto ? 'Todas as peças têm foto.' : 'Nenhuma peça com esses filtros.'}</p>` :
-    Object.keys(GROUP).map(k => { const l = ps.filter(p => groupOf(p) === k); return l.length ? `<p class="sec">${GROUP[k]} · ${l.length}</p><div class="grid">${l.map(card).join('')}</div>` : '' }).join('');
+    Object.keys(GROUP).map(k => { const l = ps.filter(p => groupOf(p) === k); return l.length ? `<div class="rg" style="--c:${l.length}"><p class="sec">${GROUP[k]} · ${l.length}</p><div class="grid">${l.map(card).join('')}</div></div>` : '' }).join('');
 }
 
 // onde a peça ainda é usada: apagar deixa esses looks e dias incompletos
@@ -345,7 +369,7 @@ function renderLooks() {
   $('lgrid').innerHTML = !ready ? `<p class="empty">${waiting()}</p>` : !D.looks.length ? '<p class="empty">Nenhum look salvo. Monte um e toque em “Salvar look”.</p>' : !ls2.length ? '<p class="empty">Nenhum look com esse filtro.</p>' :
     ls2.map(l => `<div class="lk"><button class="fav" data-a="lfav" data-id="${l.id}" aria-pressed="${l.favorite}" aria-label="${l.favorite ? 'Tirar dos favoritos' : 'Favoritar'} ${esc(l.name)}">★</button>${miniOf(l.items)}` +
       `<div class="info"><h3>${esc(l.name)}</h3><p><span>${esc(l.occasion)}</span>${l.created_at ? `<span>Criado em ${shortDate(l.created_at)}</span>` : ''}</p><p class="used-when${lu.get(l.id).n ? '' : ' never'}">${used(l)}</p>${missing(l.items) ? `<p class="gap">${missing(l.items) === 1 ? 'Falta 1 peça, que foi apagada' : `Faltam ${missing(l.items)} peças, que foram apagadas`}</p>` : ''}` +
-      `<div class="acts"><button class="solid" data-a="load" data-id="${l.id}">Vestir</button><button data-a="editlook" data-id="${l.id}">Editar</button><button data-a="sharelook" data-id="${l.id}">Compartilhar</button><button data-a="dellook" data-id="${l.id}" class="danger">Apagar</button></div></div></div>`).join('');
+      `<div class="acts"><button class="solid" data-a="load" data-id="${l.id}">Vestir</button><button data-a="editlook" data-id="${l.id}">Editar</button><button data-a="sharelook" data-id="${l.id}">Compartilhar</button><button data-a="dellook" data-id="${l.id}" class="danger">Apagar</button></div></div></div>`).join('') + '<a class="lknew" href="#montar">+ Montar outro look</a>';
 }
 
 // ---------- semana: previsão do tempo e sugestão por dia ----------
@@ -509,7 +533,10 @@ const A = {
   lock(b) { const r = b.dataset.r; locks[r] = !locks[r]; renderMontar(); bump($('stage').querySelector(`.lock[data-r="${r}"]`)); toast(locks[r] ? 'Peça travada: o sorteio não troca ela' : 'Peça destravada') },
   acc(b) { const s = b.dataset.r, l = [null, ...list(s).filter(p => eligible(p) || p.id === cur[s])], i = l.findIndex(p => (p?.id ?? null) === (cur[s] ?? null)); setCur({ ...cur, [s]: l[(i + 1) % l.length]?.id ?? null }) },
   edit(b) { openP(find(b.dataset.id)) },
-  wear(b) { const p = find(b.dataset.id), s = slotOf(p), n = { ...cur, [s]: p.id }; if (s === 'baixo' && isDress(now().cima)) n.cima = null; setCur(n, { [s]: 'in-r' }); go('montar'); toast(p.name + ' no look') },
+  wear(b) { const p = find(b.dataset.id); wearPiece(p); go('montar'); toast(p.name + ' no look') },
+  // na arara: veste a peça; tocar de novo num casaco ou acessório tira ele do look
+  pick(b) { const p = find(b.dataset.id), s = slotOf(p); if (now()[s]?.id !== p.id) wearPiece(p); else if (EXTRAS.some(e => e[0] === s)) setCur({ ...cur, [s]: null }) },
+  press(b) { $(b.dataset.t).click() },
   match(b) { matchWith(find(b.dataset.id)) },
   async pfav(b) { const p = find(b.dataset.id); if (await save('pieces', { favorite: !p.favorite }, p.id)) bump(document.querySelector(`[data-a=pfav][data-id="${p.id}"]`)) },
   async lfav(b) { const l = D.looks.find(x => x.id === b.dataset.id); if (await save('looks', { favorite: !l.favorite }, l.id)) bump(document.querySelector(`[data-a=lfav][data-id="${l.id}"]`)) },
