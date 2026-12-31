@@ -237,6 +237,10 @@ const lockSvg = on => `<svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" he
 const lockBtn = (r, label) => `<button class="lock" data-a="lock" data-r="${r}" aria-pressed="${!!locks[r]}" aria-label="${locks[r] ? 'Destravar' : 'Travar'} ${label} no sorteio">${lockSvg(locks[r])}</button>`;
 // altura relativa de cada linha do montador; linhas novas (casaco, boné…) entram com o peso padrão
 const WEIGHT = { cima: 31, baixo: 45, pes: 16 };
+// bermuda/short/saia são curtos: sem isso ocupam a linha alta pensada pra calça e ficam gigantes
+const SHORT = ['Bermuda', 'Short', 'Saia'];
+const isShort = p => p && (SHORT.includes(catOf(p)) || /bermuda|short|saia/i.test(p.name || ''));
+const weightOf = (o, r) => r === 'baixo' && isShort(o.baixo) ? 24 : r === 'cima' && isShort(o.baixo) ? 36 : WEIGHT[r] || 24;
 function renderMontar() {
   const o = now(), st = $('stage'), dress = isDress(o.cima); st.querySelectorAll('.row,.acc').forEach(e => e.remove());
   st.insertAdjacentHTML('beforeend', ROWS.map(([r, label]) => {
@@ -251,7 +255,7 @@ function renderMontar() {
   const ex = EXTRAS.filter(([s]) => list(s).length);
   if (ex.length) st.insertAdjacentHTML('beforeend', `<div class="acc${ex.length > 3 ? ' many' : ''}">${ex.map(([s, label]) => `<div class="sl"><button class="slot${o[s] ? ' on' : ''}" data-a="acc" data-r="${s}" title="${label}" aria-label="${label}: ${o[s] ? esc(o[s].name) : 'nenhum'}. Toque para trocar">${o[s] ? pic(o[s]) : '+ ' + label.toLowerCase()}</button>${o[s] ? lockBtn(s, label.toLowerCase()) : ''}</div>`).join('')}</div>`);
   // as linhas dividem a altura disponível: com mais peças, cada uma encolhe em vez de vazar da tela
-  st.style.gridTemplateRows = ROWS.filter(([r]) => !(r === 'baixo' && dress)).map(([r]) => `minmax(0,${(WEIGHT[r] || 24) + (r === 'cima' && dress ? WEIGHT.baixo : 0)}fr)`).join(' ');
+  st.style.gridTemplateRows = ROWS.filter(([r]) => !(r === 'baixo' && dress)).map(([r]) => `minmax(0,${weightOf(o, r) + (r === 'cima' && dress ? WEIGHT.baixo : 0)}fr)`).join(' ');
   fitStage();
   dir = {}; ls.set('of-sel', cur); renderToday(); renderRack(o); renderMLooks();
   const any = D.pieces.length;
@@ -324,7 +328,7 @@ addEventListener('resize', movePill);
 addEventListener('hashchange', () => show(location.hash.slice(1)));
 function renderView() { renderMontar(); ({ roupas: renderRoupas, looks: renderLooks, semana: renderSemana, perfil: renderStats })[view]?.() }
 
-const miniOf = items => { const o = look2o(items); return `<div class="mini">${ROWS.map(([r]) => o[r] ? `<div>${pic(o[r])}</div>` : '<div></div>').join('')}${EXTRAS.some(([s]) => o[s]) ? `<div class="ma">${EXTRAS.filter(([s]) => o[s]).slice(0, 4).map(([s]) => `<div>${pic(o[s])}</div>`).join('')}</div>` : ''}</div>` };
+const miniOf = items => { const o = look2o(items); return `<div class="mini" style="grid-template-rows:${ROWS.map(([r]) => `minmax(0,${weightOf(o, r)}fr)`).join(' ')}">${ROWS.map(([r]) => o[r] ? `<div>${pic(o[r])}</div>` : '<div></div>').join('')}${EXTRAS.some(([s]) => o[s]) ? `<div class="ma">${EXTRAS.filter(([s]) => o[s]).slice(0, 4).map(([s]) => `<div>${pic(o[s])}</div>`).join('')}</div>` : ''}</div>` };
 
 function renderRoupas() {
   const u = uses(), q = RF.q.trim().toLowerCase();
