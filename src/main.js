@@ -660,7 +660,7 @@ async function storyCanvas(items, look) {
   let y = top, floorY = bottom;
   for (const [r, wgt] of rows) {
     const bh = avail * wgt / sum, im = await loadImg(o[r].img).catch(() => null);
-    if (im) { const k = Math.min(bw / im.naturalWidth, bh / im.naturalHeight), w = im.naturalWidth * k, h = im.naturalHeight * k;
+    if (im) { const mw = r === 'pes' ? bw * .46 : bw, k = Math.min(mw / im.naturalWidth, bh / im.naturalHeight), w = im.naturalWidth * k, h = im.naturalHeight * k;
       if (r === 'pes') { floorY = y + (bh + h) / 2; drawFloor(x, W / 2 - (acc ? 60 : 0), floorY) }
       x.save(); x.shadowColor = '#000a'; x.shadowBlur = 40; x.shadowOffsetY = 22; x.drawImage(im, bx + (bw - w) / 2, y + (bh - h) / 2, w, h); x.restore() }
     y += bh + gap;
