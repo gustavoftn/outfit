@@ -654,7 +654,7 @@ async function storyCanvas(items, look) {
   x.fillStyle = INK; x.fillText(fitText(x, name, 104, 880), W / 2, 330);
   x.fillStyle = MUTE; x.font = '400 32px Inter, system-ui, sans-serif'; x.fillText([look?.occasion || F.occ, date].filter(Boolean).join(' · '), W / 2, 386);
   // peças, em escala pela altura disponível
-  const ex = EXTRAS.map(([k]) => o[k]).filter(p => p && hasPhoto(p)).slice(0, 4), acc = ex.length > 0, rows = (isDress(o.cima) ? [['cima', 76], ['pes', 16]] : [['cima', 31], ['baixo', 45], ['pes', 16]]).filter(([r]) => hasPhoto(o[r]));
+  const ex = EXTRAS.map(([k]) => o[k]).filter(p => p && hasPhoto(p)).slice(0, 4), acc = ex.length > 0, rows = (isDress(o.cima) ? [['cima', 76], ['pes', 16]] : ROWS.map(([r]) => [r, weightOf(o, r)])).filter(([r]) => hasPhoto(o[r]));
   const top = 450, bottom = 1470, gap = 22, sum = rows.reduce((a, r) => a + r[1], 0), avail = bottom - top - gap * Math.max(rows.length - 1, 0);
   const bx = acc ? 110 : 150, bw = acc ? 720 : 780;
   let y = top, floorY = bottom;
